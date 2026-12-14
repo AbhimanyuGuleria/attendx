@@ -79,6 +79,7 @@ GPS_Attendance/
 - [Database design](docs/02_DATABASE_DESIGN.md)
 - [API contract](docs/03_API_CONTRACT.md)
 - [Windows setup guide](docs/04_SETUP_WINDOWS.md)
+- [Supabase/PostGIS setup](docs/05_SUPABASE_SETUP.md)
 - [Progress record](docs/PROGRESS.md)
 
 ## Quick start
