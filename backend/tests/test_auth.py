@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from app.models.audit import AuditLog
 from app.models.auth import Device, RefreshToken
+from app.services.audit import request_ip
 from app.services.tokens import utcnow
 from tests.conftest import (
     ADMIN_PASSWORD,
@@ -17,6 +18,20 @@ from tests.conftest import (
     login,
     register_student,
 )
+
+
+def test_request_ip_sanitizes_non_ip_hosts() -> None:
+    class FakeClient:
+        def __init__(self, host: str | None) -> None:
+            self.host = host
+
+    class FakeRequest:
+        def __init__(self, client: FakeClient | None) -> None:
+            self.client = client
+
+    assert request_ip(FakeRequest(FakeClient("testclient"))) is None  # type: ignore[arg-type]
+    assert request_ip(FakeRequest(FakeClient("127.0.0.1"))) == "127.0.0.1"  # type: ignore[arg-type]
+    assert request_ip(FakeRequest(None)) is None  # type: ignore[arg-type]
 
 
 def test_register_returns_student_and_working_access_token(

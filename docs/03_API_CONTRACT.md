@@ -414,6 +414,18 @@ than silently skipping invalid entries. Dropping an enrolment sets `status = 'DR
 `full_name`, `enrollment_status`, and an optional attendance summary for a `session_id` query
 parameter.
 
+Implementation addendum (Phase 3, Part 2): `code` is trimmed and uppercased before validation
+and must match `[A-Z0-9][A-Z0-9._/-]*`. `GET /classes` accepts `include_inactive` (default
+`false`); students receive `403 AUTH_FORBIDDEN` if they set it to `true`. PATCH may clear
+`department` and `semester` with `null`, but explicit nulls for required fields return `422`.
+Deactivating a class with an `OPEN` session returns `409 CLASS_HAS_OPEN_SESSION`. Bulk
+enrolment de-duplicates repeated IDs, accepts only `status = "ACTIVE"`, and reports per-ID
+errors with codes `NOT_A_STUDENT`, `STUDENT_INACTIVE` and `STUDENT_NOT_FOUND`; enrolment into
+an inactive class returns `409 CLASS_INACTIVE`. Drop is idempotent. The roster accepts
+`status` (`ACTIVE` by default, or `DROPPED`) and returns `422 SESSION_NOT_IN_CLASS` when a
+supplied `session_id` belongs to another class. See
+[`09_PHASE3_CLASSES_ENROLLMENTS.md`](09_PHASE3_CLASSES_ENROLLMENTS.md).
+
 ## 4. Geofences
 
 | Method | Path | Role | Purpose |

@@ -546,4 +546,85 @@ no API, validation, audit events or tests existed.
 - [x] Ruff clean and `alembic check` clean
 - [x] Live smoke test passed and test data removed
 - [x] README, API contract and Phase 3 geofence documentation updated
-- [ ] Geofence commit pushed and CI verified
+- [x] Geofence commit pushed and CI verified (run `49303052498`)
+
+## Session 5 — 14 December 2026
+
+### Objective
+
+Continue Phase 3 with classes and enrolments: role-scoped class visibility, admin class
+management, bulk enrolment outcomes, roster access and safe enrolment drops.
+
+### Completed
+
+- Added `app/schemas/classes.py`, `app/services/classes.py` and
+  `app/api/routes/classes.py`; registered `/api/v1/classes`.
+- Implemented admin class create/update and role-scoped list/detail reads.
+- Normalised class codes by trimming and uppercasing; enforced uniqueness with
+  `409 CLASS_CODE_EXISTS`.
+- Required the assigned faculty and geofence to exist and be active.
+- Blocked class deactivation while an `OPEN` session exists.
+- Implemented bulk enrolment with `added`, `reactivated`, `skipped` and per-ID `errors`.
+- Implemented idempotent enrolment drop with historical rows retained.
+- Implemented faculty/admin roster with `status` filtering and optional per-session
+  attendance status.
+- Added audit events `CLASS_CREATED`, `CLASS_UPDATED`, `CLASS_DEACTIVATED`,
+  `ENROLLMENTS_UPDATED` and `ENROLLMENT_DROPPED`.
+- Hardened `request_ip()` so non-IP synthetic client hosts are stored as `None` instead of
+  failing PostgreSQL `INET` inserts; added a unit test.
+- Added `docs/09_PHASE3_CLASSES_ENROLLMENTS.md`; updated the API contract, README, geofence
+  record and this log.
+
+### Verification results
+
+| Check | Result |
+|---|---|
+| `ruff check app tests` | clean |
+| Class tests | 11 passed |
+| Full `pytest` | 52 passed |
+| `alembic check` (live) | no new upgrade operations detected |
+| Live class creation | `201` against Supabase |
+| Live bulk enrolment | Duplicate input added once; repeat enrolment skipped |
+| Live faculty visibility/roster | Only assigned class and enrolled student returned |
+| Live student visibility | Enrolled class returned; empty after drop |
+| Live drop enrolment | `200`, `DROPPED` with `dropped_at` |
+| Cleanup | Zero classes, zero geofences and zero smoke users remain |
+
+### Errors encountered and resolved
+
+- Ruff caught two unused imports in the new test module; they were removed.
+- A test incorrectly expected the administrator’s default list to include an inactive class.
+  The default correctly excludes inactive classes.
+- SQLite and aware-UTC JSON formatting differed for `dropped_at`; the test now compares the
+  instant instead of the exact suffix.
+- Starlette’s `TestClient` reports host `testclient`, which PostgreSQL rejects for `INET`.
+  `request_ip()` now validates hosts with `ipaddress.ip_address()` and returns `None` for
+  non-IP values.
+
+### Decisions recorded
+
+- Only administrators create classes and manage enrolments.
+- Students see only active classes with an `ACTIVE` enrolment.
+- Faculty see only assigned classes and rosters.
+- Dropping an enrolment is idempotent and never deletes the historical row.
+- A class cannot be deactivated while a session is open.
+
+### Next steps
+
+1. Implement faculty session creation with geofence snapshots and overlap rejection.
+2. Implement session open/close/cancel and role-scoped active-session lists.
+3. Implement the PostGIS check-in decision engine and attendance state machines.
+4. Add manual attendance and faculty review.
+5. Then build the Capacitor Android app and native location plugin.
+
+### Completion checklist for Session 5
+
+- [x] Class CRUD and role-scoped visibility implemented
+- [x] Bulk enrolment outcomes implemented
+- [x] Idempotent enrolment drop implemented
+- [x] Roster with optional attendance summary implemented
+- [x] 11 class tests added; 52 total passing
+- [x] Ruff clean and `alembic check` clean
+- [x] Live Supabase smoke test passed and test data removed
+- [x] README, API contract and Phase 3 classes documentation updated
+- [ ] Classes commit pushed and CI verified

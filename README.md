@@ -10,10 +10,10 @@ can manually verify a student when a phone is unavailable, with a reason and an 
 
 ![AttendX landing page](docs/assets/frontend-home.png)
 
-> **Status:** Phase 3 in progress — geofence management is implemented and verified on
-> 14 December 2026. Phase 2 database, authentication and RBAC remain live. The API passes
-> 40 automated tests. Classes, sessions, check-in, the Android app, dashboards and reports
-> are the next slices.
+> **Status:** Phase 3 in progress — geofence management and classes/enrolments are implemented
+> and verified on 14 December 2026. Phase 2 database, authentication and RBAC remain live.
+> The API passes 52 automated tests. Sessions, check-in, the Android app, dashboards and
+> reports are the next slices.
 >
 > **Repository:** <https://github.com/AbhimanyuGuleria/attendx>
 >
@@ -51,6 +51,7 @@ GPS_Attendance/
 │  ├─ 06_PHASE1_FREEZE.md
 │  ├─ 07_PHASE2_AUTH.md
 │  ├─ 08_PHASE3_GEOFENCES.md
+│  ├─ 09_PHASE3_CLASSES_ENROLLMENTS.md
 │  ├─ PROGRESS.md
 │  └─ assets/
 ├─ backend/
@@ -59,7 +60,7 @@ GPS_Attendance/
 │  ├─ app/
 │  │  ├─ api/
 │  │  │  ├─ deps.py
-│  │  │  └─ routes/{auth,devices,geofences,health,users}.py
+│  │  │  └─ routes/{auth,classes,devices,geofences,health,users}.py
 │  │  ├─ cli/seed_admin.py
 │  │  ├─ core/
 │  │  ├─ db/
@@ -111,10 +112,11 @@ The seed command is idempotent and refuses to overwrite an existing account. Rem
 `SEED_ADMIN_PASSWORD` from `.env` after the first run. Never commit `.env`.
 
 The implemented API covers student registration, device-bound login, refresh rotation, logout,
-password change, `/auth/me`, admin user management, device management and geofence management.
-See the [API contract](docs/03_API_CONTRACT.md), the
-[Phase 2 implementation record](docs/07_PHASE2_AUTH.md) and the
-[Phase 3 geofence record](docs/08_PHASE3_GEOFENCES.md).
+password change, `/auth/me`, admin user management, device management, geofence management,
+classes and enrolments. See the [API contract](docs/03_API_CONTRACT.md), the
+[Phase 2 implementation record](docs/07_PHASE2_AUTH.md), the
+[Phase 3 geofence record](docs/08_PHASE3_GEOFENCES.md) and the
+[Phase 3 classes record](docs/09_PHASE3_CLASSES_ENROLLMENTS.md).
 
 ### 2. Frontend
 
@@ -152,7 +154,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 
 | Check | Result |
 |---|---|
-| Backend tests | 40 passed |
+| Backend tests | 52 passed |
 | Backend lint | `ruff check .` clean |
 | Database migration | `0001_initial` applied to Supabase; 10 tables, 7 enums, RLS, append-only triggers |
 | Alembic drift check | No new upgrade operations detected |
@@ -160,6 +162,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 | Live authentication | Admin login, student registration, `/auth/me` and refresh rotation succeeded |
 | Live RBAC | Student received `403 AUTH_FORBIDDEN` on `GET /users` |
 | Live geofences | Create, get, patch, list and deactivate succeeded against Supabase |
+| Live classes/enrolments | Create class, bulk enrol, faculty/student visibility, roster and drop succeeded against Supabase |
 | API health | `200 OK` with status, service, version, environment and UTC time |
 | CORS | `Access-Control-Allow-Origin: http://127.0.0.1:3000` |
 | Frontend lint | clean |
@@ -195,6 +198,7 @@ test APK builds on a real device and field research must not be claimed until on
 - [Phase 1 design freeze](docs/06_PHASE1_FREEZE.md)
 - [Phase 2 authentication and RBAC](docs/07_PHASE2_AUTH.md)
 - [Phase 3 geofence management](docs/08_PHASE3_GEOFENCES.md)
+- [Phase 3 classes and enrolments](docs/09_PHASE3_CLASSES_ENROLLMENTS.md)
 - [Progress record](docs/PROGRESS.md)
 
 ## Roadmap
@@ -202,7 +206,7 @@ test APK builds on a real device and field research must not be claimed until on
 - [x] Phase 0 — toolchain, documentation and scaffold
 - [x] Phase 1 — freeze database/API design
 - [x] Phase 2 — schema, migrations, authentication and RBAC
-- [ ] Phase 3 — geofences done; classes, sessions and check-in validation in progress
+- [ ] Phase 3 — geofences and classes/enrolments done; sessions and check-in validation in progress
 - [ ] Phase 4 — Capacitor Android app and native location plugin
 - [ ] Phase 5 — faculty/admin dashboards and manual attendance
 - [ ] Phase 6 — reports, audit review and administration

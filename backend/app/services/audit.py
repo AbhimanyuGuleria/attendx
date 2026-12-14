@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import uuid
 
 from fastapi import Request
@@ -11,7 +12,12 @@ from app.models.audit import AuditLog
 def request_ip(request: Request | None) -> str | None:
     if request is None or request.client is None:
         return None
-    return request.client.host
+    try:
+        return str(ipaddress.ip_address(request.client.host))
+    except ValueError:
+        # Synthetic clients (for example Starlette's TestClient) can report a
+        # non-IP host such as "testclient". PostgreSQL INET columns reject it.
+        return None
 
 
 def request_user_agent(request: Request | None) -> str | None:

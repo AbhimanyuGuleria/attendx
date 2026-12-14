@@ -192,7 +192,8 @@ data starts clean. Its audit history remains, which is expected for an append-on
 
 ## 11. Next step
 
-Implement classes and enrolments:
+Implemented in [`09_PHASE3_CLASSES_ENROLLMENTS.md`](09_PHASE3_CLASSES_ENROLLMENTS.md): classes
+and enrolments with role-scoped visibility and bulk enrolment outcomes. The original plan was:
 
 - `POST/GET/PATCH /classes` with role-scoped visibility.
 - Bulk enrolment with per-student outcomes.
