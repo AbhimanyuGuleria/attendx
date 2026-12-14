@@ -1,7 +1,8 @@
 # AttendX — Supabase PostgreSQL + PostGIS Setup
 
-**Status:** Phase 0/2 setup guide. Based on Supabase’s official documentation checked on
-14 December 2026.
+**Status:** Phase 1/2 setup guide. Based on Supabase’s official documentation checked on
+14 December 2026. The selected region is Mumbai (`ap-south-1`). The database design is frozen
+in [`06_PHASE1_FREEZE.md`](06_PHASE1_FREEZE.md).
 
 Official references:
 
@@ -10,15 +11,39 @@ Official references:
 
 ## 1. Create the project
 
+### Dashboard method
+
 1. Sign in at <https://supabase.com/dashboard>.
 2. Create a new project.
-3. Choose the organisation and the region closest to your users.
+3. Choose the organisation and the region closest to your users. For this project: Mumbai
+   (`ap-south-1`).
 4. Generate a strong database password and store it in a password manager. Supabase does not
    show the password again after project creation.
 5. Wait for the database to finish provisioning.
 
 Do **not** send the database password, connection string, `service_role` key or JWT secret in
 chat, screenshots or Git.
+
+### CLI method
+
+The Supabase CLI must first authenticate in an interactive terminal:
+
+```powershell
+supabase login
+```
+
+Then:
+
+```powershell
+supabase orgs list
+supabase projects create attendx `
+  --org-id <ORG_ID> `
+  --region ap-south-1 `
+  --db-password "<GENERATED_PASSWORD>"
+```
+
+The password must be generated locally and stored in a password manager and in
+`backend/.env`. It must not be pasted into chat or committed.
 
 ## 2. Enable PostGIS in the `extensions` schema
 
@@ -30,6 +55,7 @@ In the Supabase SQL Editor, run:
 
 ```sql
 create extension if not exists postgis with schema "extensions";
+create extension if not exists pgcrypto with schema "extensions";
 ```
 
 Verify:
@@ -72,7 +98,7 @@ For this project:
 - Alembic migrations are single-session operations. They can use the session pooler too. The
   direct connection is preferred when IPv6 is available, but do not assume it is.
 - Transaction mode is not needed for FastAPI and complicates prepared statements with
-  `asyncpg`. Avoid it for the MVP.
+  `psycopg`. Avoid it for the MVP.
 
 Get the exact strings from **Supabase Dashboard → Connect**. Copy the values; do not try to
 construct the pooler hostname from the region. The host and username are specific to the
@@ -94,7 +120,7 @@ postgres
 
 Use TLS. `sslmode=require` encrypts the connection but does not verify the server certificate.
 For stronger verification, download the database root certificate from **Database settings**
-and use `sslmode=verify-full` with `sslrootcert`. The exact `asyncpg`/SQLAlchemy URL
+and use `sslmode=verify-full` with `sslrootcert`. The exact `psycopg`/SQLAlchemy URL
 parameters will be tested in Phase 2 before being committed to `.env.example`.
 
 Do not use `sslmode=disable`.
@@ -134,13 +160,17 @@ Notes:
 
 ## 6. Verify the database connection
 
-After the backend scaffold exists, we will test:
+After `backend/.env` contains the real `DATABASE_URL`, test it with the synchronous psycopg
+driver:
 
 ```powershell
-cd backend
-.\.venv\Scripts\Activate.ps1
-python -c "import asyncio; from app.db.session import check_database; asyncio.run(check_database())"
+cd I:\GPS_Attendance\backend
+$env:DATABASE_URL = (Get-Content .env | Where-Object { $_ -match '^DATABASE_URL=' } | ForEach-Object { $_ -replace '^DATABASE_URL=', '' })
+.\.venv\Scripts\python.exe -c "from sqlalchemy import create_engine, text; import os; e=create_engine(os.environ['DATABASE_URL']); c=e.connect(); print(c.execute(text('select current_database(), current_user, now()')).one()); print(c.execute(text('select postgis_version()')).scalar())"
 ```
+
+Do not paste the connection string into a terminal that records history on a shared machine.
+The Phase 2 application will load `.env` through Pydantic Settings.
 
 And from SQL:
 
@@ -169,12 +199,17 @@ Because FastAPI is the only database client:
 - Backups and retention depend on the plan. Export important data before risky migrations.
 - Keep the project in a single region to reduce latency.
 
-## 9. What to send back after creating the project
+## 9. What to record after creating the project
 
-Send only:
+Record only:
 
 - The project reference (for example `abcdefghijklmnop`).
 - The pooler host shown by the Connect dialog.
 - Confirmation that `postgis_version()` returned a version.
 
-Never send the database password. We will put secrets directly into the local `.env` file.
+The project reference and pooler host are not secrets. The database password, connection string
+and `service_role` key are secrets and stay in `backend/.env` or a password manager.
+
+For the automated setup, the generated database password is stored in
+`.local/supabase-db-password.txt` (git-ignored) and the full connection string is written to
+`backend/.env` (git-ignored). Do not commit either file.

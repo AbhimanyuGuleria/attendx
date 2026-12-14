@@ -1,19 +1,22 @@
-# AttendX — API Contract (Draft)
+# AttendX — API Contract
 
-**Status:** Proposed Phase 0 baseline. This document is frozen at the end of Phase 1 and
-implemented in Phase 2.
+**Status:** Frozen v1.0 — 14 December 2026. Implemented in Phase 2.
 
 Base URL: `/api/v1`
 
-All timestamps use ISO 8601 UTC, for example `2026-12-14T09:15:00Z`. All IDs are UUIDs unless
-stated otherwise. JSON field names use `snake_case` to match Python and the database.
+All timestamps are ISO 8601 UTC, for example `2026-12-14T09:15:00Z`. All IDs are UUIDs unless
+stated otherwise; audit-log IDs are integers. JSON field names use `snake_case` to match Python
+and the database. Unknown request fields are rejected. Responses may gain additive fields;
+clients must ignore fields they do not understand.
 
-## 0. Health check (implemented)
+The companion database design is [`02_DATABASE_DESIGN.md`](02_DATABASE_DESIGN.md). The decision
+record is [`06_PHASE1_FREEZE.md`](06_PHASE1_FREEZE.md).
+
+## 0. Health and readiness
 
 ### `GET /health`
 
-Public liveness check. It does not query the database, so it can succeed before Supabase is
-connected.
+Public liveness check. It does not query the database.
 
 Response `200 OK`:
 
@@ -27,9 +30,34 @@ Response `200 OK`:
 }
 ```
 
-A database-backed readiness endpoint will be added with the schema and migration work.
+### `GET /ready`
 
-## 1. Authentication
+Public readiness check. Runs `SELECT 1` and `SELECT postgis_version()`. It must not expose the
+connection string, database host or credentials.
+
+Response `200 OK`:
+
+```json
+{
+  "status": "ready",
+  "database": "ok",
+  "postgis": "3.5.3",
+  "time": "2026-12-14T12:00:00+00:00"
+}
+```
+
+Response `503 Service Unavailable`:
+
+```json
+{
+  "status": "not_ready",
+  "database": "unavailable",
+  "postgis": null,
+  "time": "2026-12-14T12:00:00+00:00"
+}
+```
+
+## 1. Authentication and tokens
 
 Protected endpoints require:
 
@@ -38,11 +66,30 @@ Authorization: Bearer <access_token>
 ```
 
 Access tokens expire after 15 minutes. Refresh tokens expire after 7 days, rotate on every
-refresh and are stored as hashes in the database. A logout revokes the refresh token.
+refresh, and are stored as SHA-256 hashes. A refresh-token family is revoked when reuse is
+detected. Logout revokes the whole family.
+
+Access-token claims:
+
+| Claim | Meaning |
+|---|---|
+| `sub` | User UUID |
+| `role` | `STUDENT`, `FACULTY` or `ADMIN` |
+| `ver` | User’s `token_version` at issue time |
+| `iat`, `exp` | Issued-at and expiry |
+| `jti` | Unique token ID |
+| `iss`, `aud` | `attendx-api` and `attendx-clients` |
+
+The server rejects a token whose `ver` does not match `users.token_version`. Password changes,
+role changes and deactivation increment the version.
+
+Refresh tokens are opaque random strings. The client sends the refresh token in the request
+body. If the token is device-bound, the client must also send `X-Installation-Id` with the raw
+installation UUID; the server hashes it and compares the device binding.
 
 ### `POST /auth/register`
 
-Self-registration for students only. The server forces `role = STUDENT`; it must ignore any
+Self-registration for students only. The server forces `role = STUDENT` and ignores any
 client-supplied role.
 
 Request:
@@ -67,16 +114,26 @@ Response `201 Created`:
     "email": "asha@example.edu",
     "full_name": "Asha Sharma",
     "role": "STUDENT",
-    "roll_number": "CS22-041"
+    "roll_number": "CS22-041",
+    "department": "Computer Science",
+    "is_active": true
   },
   "access_token": "...",
   "refresh_token": "...",
-  "token_type": "bearer"
+  "token_type": "bearer",
+  "expires_in": 900
 }
 ```
 
-Faculty accounts are created by an admin. Admin accounts are seeded through a controlled
-setup script, not public registration.
+Rules:
+
+- Email is trimmed and lowercased before validation and storage.
+- Password length is 12–128 characters. Argon2id hashing is used.
+- Duplicate email or roll number returns `409`.
+- Faculty and admin accounts are created by an admin. Admin accounts are seeded by a
+  controlled setup command.
+- The registration tokens are not device-bound. The Android app must call `POST /auth/login`
+  after registration to bind its installation before check-in.
 
 ### `POST /auth/login`
 
@@ -86,13 +143,19 @@ Request:
 {
   "email": "asha@example.edu",
   "password": "a-long-unique-passphrase",
-  "installation_id": "5b0e2e8c-1a2a-4a3b-9f2e-0a1b2c3d4e5f",
-  "platform": "ANDROID",
-  "device_model": "Pixel 7",
-  "os_version": "Android 15",
-  "app_version": "0.1.0"
+  "device": {
+    "installation_id": "5b0e2e8c-1a2a-4a3b-9f2e-0a1b2c3d4e5f",
+    "platform": "ANDROID",
+    "manufacturer": "Google",
+    "model": "Pixel 7",
+    "os_version": "Android 15",
+    "app_version": "0.1.0"
+  }
 }
 ```
+
+`device` is optional for web dashboards and required for the Android student app. The server
+hashes `installation_id` with SHA-256 before storage.
 
 Response `200 OK`:
 
@@ -102,13 +165,30 @@ Response `200 OK`:
   "refresh_token": "...",
   "token_type": "bearer",
   "expires_in": 900,
-  "user": { "id": "...", "full_name": "...", "role": "STUDENT" },
-  "device": { "id": "...", "is_new": true }
+  "user": {
+    "id": "...",
+    "full_name": "Asha Sharma",
+    "role": "STUDENT"
+  },
+  "device": {
+    "id": "...",
+    "is_new": true
+  }
 }
 ```
 
-The device may be registered during login for the mobile app. A web browser may omit
-`installation_id`; in that case the refresh token is not device-bound.
+`device` is `null` for a web login.
+
+Device rules:
+
+- A new installation binds to the user if the user has fewer than two active devices.
+- An existing active binding for the same user updates metadata and `last_seen_at`.
+- A revoked binding returns `403 DEVICE_REVOKED`; an admin must reactivate or rebind it.
+- An installation actively bound to another user returns `409 DEVICE_ALREADY_BOUND`.
+- A third active device returns `409 DEVICE_LIMIT_REACHED`.
+
+Login failures return `401 AUTH_INVALID_CREDENTIALS`. Inactive users return `403 USER_INACTIVE`.
+The response must not reveal whether the email exists.
 
 ### `POST /auth/refresh`
 
@@ -118,12 +198,41 @@ Request:
 { "refresh_token": "..." }
 ```
 
-Response `200 OK`: a new access token and a new refresh token. The old refresh token is
-revoked immediately.
+Headers for a device-bound token:
+
+```http
+X-Installation-Id: 5b0e2e8c-1a2a-4a3b-9f2e-0a1b2c3d4e5f
+```
+
+Response `200 OK`:
+
+```json
+{
+  "access_token": "...",
+  "refresh_token": "...",
+  "token_type": "bearer",
+  "expires_in": 900
+}
+```
+
+Rules:
+
+- The old refresh token is marked `ROTATED` and the new token joins the same family.
+- Reuse of a rotated or revoked token revokes the whole family, writes
+  `REFRESH_TOKEN_REUSED`, and returns `401 AUTH_REFRESH_REUSED`.
+- A device-bound token requires a matching `X-Installation-Id`; a mismatch revokes the family.
+- Expired tokens return `401 AUTH_TOKEN_EXPIRED`.
 
 ### `POST /auth/logout`
 
-Revokes the supplied refresh token. Requires a valid access token. Response `204 No Content`.
+Requires a valid access token. Request:
+
+```json
+{ "refresh_token": "..." }
+```
+
+The server revokes the token’s whole family. Response `204 No Content`. Calling logout with an
+already revoked token is idempotent and still returns `204`.
 
 ### `GET /auth/me`
 
@@ -138,7 +247,9 @@ Response `200 OK`:
   "roll_number": null,
   "employee_id": "FAC-019",
   "department": "Computer Science",
-  "is_active": true
+  "phone": null,
+  "is_active": true,
+  "last_login_at": "2026-12-14T08:55:00Z"
 }
 ```
 
@@ -147,28 +258,93 @@ Response `200 OK`:
 Request:
 
 ```json
-{ "current_password": "...", "new_password": "..." }
+{
+  "current_password": "...",
+  "new_password": "a-new-long-passphrase"
+}
 ```
 
-Response `204 No Content`. All other refresh tokens are revoked.
+Response `204 No Content`. The server verifies the current password, stores the new Argon2id
+hash, increments `token_version`, and revokes every refresh token for the user. The client must
+log in again.
 
-## 2. Users and devices (admin)
+### Authentication rate limits
+
+| Endpoint | Limit |
+|---|---|
+| `POST /auth/login` | 10 attempts per minute per IP and email |
+| `POST /auth/register` | 5 attempts per hour per IP |
+| `POST /auth/refresh` | 30 attempts per minute per user |
+| `POST /auth/change-password` | 5 attempts per hour per user |
+
+The MVP uses an in-process limiter. It is not shared across Render instances; this limitation
+must be stated in the report.
+
+## 2. Users and devices
+
+### User endpoints
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| `GET` | `/users` | Admin | List/search users (`role`, `q`, `page`, `page_size`) |
-| `POST` | `/users` | Admin | Create faculty/admin/student account |
+| `GET` | `/users` | Admin | List/search users (`role`, `q`, `is_active`, `page`, `page_size`) |
+| `POST` | `/users` | Admin | Create faculty, admin or student account |
 | `GET` | `/users/{user_id}` | Admin or self | Profile |
 | `PATCH` | `/users/{user_id}` | Admin or self (limited fields) | Update profile |
-| `POST` | `/users/{user_id}/deactivate` | Admin | Disable account |
+| `POST` | `/users/{user_id}/deactivate` | Admin | Disable account and revoke tokens |
 | `POST` | `/users/{user_id}/activate` | Admin | Re-enable account |
-| `POST` | `/users/{user_id}/reset-password` | Admin | Issue a temporary password |
-| `GET` | `/devices` | Admin | List devices (`user_id`, `active`) |
+| `POST` | `/users/{user_id}/reset-password` | Admin | Generate a one-time temporary password |
+
+Create request:
+
+```json
+{
+  "full_name": "Dr. Meera Rao",
+  "email": "meera.rao@example.edu",
+  "password": "a-long-initial-passphrase",
+  "role": "FACULTY",
+  "employee_id": "FAC-019",
+  "department": "Computer Science",
+  "phone": null
+}
+```
+
+Response `201 Created` returns the user without the password hash.
+
+`PATCH` rules:
+
+- A user may change `full_name` and `phone`.
+- An admin may also change `department`, `roll_number`, `employee_id` and `role`.
+- A role change must satisfy the role-field constraints and increments `token_version`.
+- A role change to `FACULTY` requires an `employee_id`; to `STUDENT` requires a `roll_number`;
+  to `ADMIN` requires both to be null.
+- Email changes are not allowed in v1.0. Create a new account instead.
+
+Deactivate response `200 OK` with the updated user. It revokes all refresh tokens and increments
+`token_version`. The last active admin cannot be deactivated.
+
+Reset-password request is empty. Response `200 OK`:
+
+```json
+{
+  "temporary_password": "...",
+  "message": "Share this password once over a secure channel. It is not shown again."
+}
+```
+
+The temporary password is generated by the server, satisfies the password policy, and replaces
+the old hash. All refresh tokens are revoked and `token_version` is incremented.
+
+### Device endpoints
+
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| `GET` | `/devices` | Admin | List devices (`user_id`, `is_active`, `page`, `page_size`) |
 | `GET` | `/devices/me` | Student/faculty | Own devices |
 | `POST` | `/devices/{device_id}/revoke` | Admin | Revoke a bound device |
-| `POST` | `/devices/{device_id}/activate` | Admin | Re-activate a device |
+| `POST` | `/devices/{device_id}/activate` | Admin | Reactivate a device |
 
-Device revocation must also revoke refresh tokens associated with that device.
+Revoking a device sets `is_active = false`, `revoked_at = now()`, and revokes refresh tokens
+associated with that device. A device is never hard-deleted while attempts reference it.
 
 ## 3. Classes and enrolments
 
@@ -188,6 +364,23 @@ Role scoping:
 - Faculty: only classes where `faculty_id` is the current user.
 - Admin: all classes.
 
+Create request:
+
+```json
+{
+  "code": "CS301-A",
+  "name": "DBMS Lab",
+  "subject": "Database Management Systems",
+  "department": "Computer Science",
+  "semester": "5",
+  "faculty_id": "...",
+  "geofence_id": "..."
+}
+```
+
+`code` must be uppercase and unique. The server verifies that `faculty_id` is an active faculty
+user and `geofence_id` is an active geofence.
+
 Bulk enrolment request:
 
 ```json
@@ -197,15 +390,33 @@ Bulk enrolment request:
 }
 ```
 
-The service must reject IDs that are not active students. It should report per-ID successes
-and failures rather than silently skipping invalid entries.
+Response `200 OK`:
+
+```json
+{
+  "added": ["uuid-1"],
+  "reactivated": ["uuid-2"],
+  "skipped": [],
+  "errors": [
+    { "student_id": "uuid-3", "code": "NOT_A_STUDENT", "message": "User is not a student." }
+  ]
+}
+```
+
+The service must reject IDs that are not active students and report per-ID outcomes rather
+than silently skipping invalid entries. Dropping an enrolment sets `status = 'DROPPED'` and
+`dropped_at = now()`; it does not delete the row.
+
+`GET /classes/{class_id}/students` returns enrolled students with `student_id`, `roll_number`,
+`full_name`, `enrollment_status`, and an optional attendance summary for a `session_id` query
+parameter.
 
 ## 4. Geofences
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | `POST` | `/geofences` | Admin | Create a circular geofence |
-| `GET` | `/geofences` | Admin/faculty | List active geofences |
+| `GET` | `/geofences` | Admin/faculty | List geofences (`include_inactive` admin only) |
 | `GET` | `/geofences/{geofence_id}` | Admin/faculty | Details |
 | `PATCH` | `/geofences/{geofence_id}` | Admin | Update name/radius/centre |
 | `POST` | `/geofences/{geofence_id}/deactivate` | Admin | Soft delete |
@@ -222,18 +433,22 @@ Create request:
 }
 ```
 
-The backend converts to `GEOGRAPHY(POINT, 4326)` using longitude first. The client never
-sends a PostGIS WKT string directly.
+The backend converts to `GEOGRAPHY(POINT, 4326)` using longitude first. The client never sends
+a PostGIS WKT string. Response items return `latitude` and `longitude` extracted with `ST_Y`
+and `ST_X`. Deactivating a geofence does not change existing classes or sessions; the API
+rejects new classes that reference an inactive geofence.
 
 ## 5. Sessions
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | `POST` | `/sessions` | Faculty | Create a session for an assigned class |
+| `GET` | `/sessions` | Faculty/admin | Role-scoped session list (`class_id`, `status`, `from_date`, `to_date`) |
 | `GET` | `/sessions/active` | Student/faculty | Sessions available now |
 | `GET` | `/sessions/{session_id}` | Member/admin | Session details |
-| `POST` | `/sessions/{session_id}/open` | Faculty assigned to class | Open attendance |
-| `POST` | `/sessions/{session_id}/close` | Faculty assigned to class | Close attendance |
+| `POST` | `/sessions/{session_id}/open` | Assigned faculty | Open attendance |
+| `POST` | `/sessions/{session_id}/close` | Assigned faculty | Close attendance |
+| `POST` | `/sessions/{session_id}/cancel` | Assigned faculty | Cancel a scheduled/open session |
 | `GET` | `/sessions/{session_id}/attendance` | Faculty/admin | Present/absent/flagged lists |
 | `GET` | `/sessions/{session_id}/attempts` | Faculty/admin | All attempts, including rejects |
 
@@ -242,7 +457,6 @@ Create request:
 ```json
 {
   "class_id": "...",
-  "geofence_id": "...",
   "title": "Week 6 — Normalization",
   "starts_at": "2026-12-14T09:00:00Z",
   "ends_at": "2026-12-14T09:15:00Z"
@@ -252,17 +466,44 @@ Create request:
 The backend:
 
 1. Verifies the faculty is assigned to the class.
-2. Loads the geofence and rejects it if inactive.
+2. Loads the class’s active geofence and rejects it if inactive.
 3. Copies `center` and `radius_m` into the session snapshot.
-4. Creates the session with status `SCHEDULED`.
+4. Sets `faculty_id` to the class faculty and `created_by` to the current user.
+5. Creates the session with status `SCHEDULED`.
+6. Rejects overlapping non-cancelled sessions for the same class.
 
-Open/close rules:
+`geofence_id` is not accepted in the request. A faculty member cannot choose a different
+location for a session.
 
-- Open only a `SCHEDULED` session, by its assigned faculty, before or during the window.
-- Close only an `OPEN` session, by its assigned faculty.
-- A session automatically ends for attendance when `now() > ends_at`, even if the status
-  field was not updated. A scheduled cleanup job or lazy status update may mark it `CLOSED`.
-- Students only see sessions with `status = OPEN` and `now()` inside `[starts_at, ends_at]`.
+Response `201 Created`:
+
+```json
+{
+  "id": "...",
+  "class": { "id": "...", "code": "CS301-A", "name": "DBMS Lab" },
+  "faculty": { "id": "...", "full_name": "Dr. Rao" },
+  "title": "Week 6 — Normalization",
+  "starts_at": "2026-12-14T09:00:00Z",
+  "ends_at": "2026-12-14T09:15:00Z",
+  "status": "SCHEDULED",
+  "latitude": 12.971598,
+  "longitude": 77.594562,
+  "radius_m": 30,
+  "opened_at": null,
+  "closed_at": null
+}
+```
+
+### Open, close and cancel rules
+
+- Open only a `SCHEDULED` session, by its assigned faculty, while `now() <= ends_at`.
+- Close only an `OPEN` session, by its assigned faculty. Closing after `ends_at` is allowed.
+- Cancel only a `SCHEDULED` session, or an `OPEN` session with no attendance rows, by its
+  assigned faculty. An open session with attendance must be closed instead.
+- `CLOSED` and `CANCELLED` are terminal. A session is never reopened.
+- Students only see sessions with `status = 'OPEN'` and
+  `now() BETWEEN starts_at AND ends_at`.
+- Manual attendance is allowed while `OPEN` and up to 60 minutes after `ends_at`.
 
 Active-session response item:
 
@@ -275,17 +516,23 @@ Active-session response item:
   "starts_at": "2026-12-14T09:00:00Z",
   "ends_at": "2026-12-14T09:15:00Z",
   "status": "OPEN",
+  "latitude": 12.971598,
+  "longitude": 77.594562,
   "radius_m": 30,
-  "already_marked": false,
+  "my_attendance_status": null,
   "server_time": "2026-12-14T09:07:12Z"
 }
 ```
+
+`my_attendance_status` is one of `GPS_VERIFIED`, `MANUAL_VERIFIED`, `FLAGGED_FOR_REVIEW`,
+`REJECTED` or `null`. It is included for students and omitted or null for faculty.
 
 ## 6. Attendance
 
 ### `POST /attendance/check-in`
 
-Student only. Requires a bound, active device.
+Student only. Requires an active device bound to the student and a token whose device matches
+the `X-Installation-Id` header.
 
 Headers:
 
@@ -305,6 +552,7 @@ Request:
   "longitude": 77.594562,
   "accuracy_m": 12.4,
   "location_timestamp": "2026-12-14T09:07:02Z",
+  "location_provider": "fused",
   "mock_location": false,
   "mock_app_op_enabled": false,
   "developer_options_enabled": true,
@@ -313,20 +561,21 @@ Request:
 }
 ```
 
-The client must send the native plugin’s raw values. It must not calculate or send a trusted
-`distance` or `status`.
+The client sends the native plugin’s raw values. It must not calculate or send a trusted
+`distance` or `status`. The server computes `payload_hash` from the canonical request JSON.
 
 Response semantics:
 
 | HTTP | Meaning | Body |
 |---|---|---|
 | `201 Created` | Accepted as `GPS_VERIFIED` | Attempt and attendance summary |
-| `202 Accepted` | Saved but `FLAGGED_FOR_REVIEW` | Attempt and attendance summary with reasons |
-| `422 Unprocessable Entity` | Business validation rejected | Error code, attempt ID and reasons |
-| `409 Conflict` | Attendance already exists or session closed | Error code and existing status |
-| `401 Unauthorized` | Missing/invalid token | Error |
-| `403 Forbidden` | Wrong role or not enrolled | Error |
-| `404 Not Found` | Session/device not found | Error |
+| `202 Accepted` | Saved as `FLAGGED_FOR_REVIEW` | Attempt and attendance summary with reasons |
+| `422 Unprocessable Entity` | Business validation rejected, including session window closed | Error envelope with attempt ID and reasons |
+| `409 Conflict` | Attendance already exists or duplicate ID with a different payload | Error envelope |
+| `401 Unauthorized` | Missing/invalid token | Error envelope |
+| `403 Forbidden` | Wrong role, device not bound, device revoked or not enrolled | Error envelope |
+| `404 Not Found` | Session not found | Error envelope |
+| `429 Too Many Requests` | Rate limited | Error envelope with `Retry-After` |
 
 Accepted example:
 
@@ -339,7 +588,8 @@ Accepted example:
   "distance_m": 11.8,
   "accuracy_m": 12.4,
   "message": "Attendance recorded.",
-  "reasons": []
+  "reasons": [],
+  "idempotent_replay": false
 }
 ```
 
@@ -354,7 +604,8 @@ Flagged example (`202`):
   "distance_m": 25.3,
   "accuracy_m": 18.2,
   "message": "Attendance is pending faculty review.",
-  "reasons": ["BOUNDARY_UNCERTAINTY"]
+  "reasons": ["BOUNDARY_UNCERTAINTY"],
+  "idempotent_replay": false
 }
 ```
 
@@ -365,20 +616,48 @@ Rejected example (`422`):
   "error": {
     "code": "OUTSIDE_GEOFENCE",
     "message": "You are outside the attendance area.",
-    "request_id": "...",
-    "attempt_id": "...",
-    "details": { "distance_m": 63.4, "radius_m": 30 }
+    "request_id": "server-request-id",
+    "details": {
+      "attempt_id": "...",
+      "distance_m": 63.4,
+      "radius_m": 30,
+      "reasons": ["OUTSIDE_GEOFENCE"]
+    }
   }
 }
 ```
 
-Only one check-in request per student per session can produce an attendance record. A repeated
-`request_id` is idempotent and returns the original outcome.
+Idempotency:
+
+- A repeated `request_id` with the same `payload_hash` returns the original HTTP status and
+  body with `idempotent_replay: true`.
+- A repeated `request_id` with a different payload returns `409 IDEMPOTENCY_KEY_REUSED`.
+- Only one check-in request per student per session can produce an attendance record.
+
+Decision order:
+
+1. Authentication and role.
+2. Enrolment.
+3. Session existence.
+4. Device binding and token-device match.
+5. Idempotency.
+6. Session status and server time window.
+7. Existing attendance.
+8. Location age and future timestamp.
+9. Accuracy.
+10. PostGIS distance and boundary uncertainty.
+11. Mock-location and developer-option signals.
+12. Impossible movement.
+13. Persist the attempt and, if applicable, attendance.
+14. Audit security-relevant events.
+
+Unauthenticated, wrong-role, not-enrolled, missing-session and unbound-device requests do not
+create an attempt. A rejected attempt inside a valid session does create evidence.
 
 ### `POST /attendance/manual`
 
-Faculty only. The faculty must be assigned to the session’s class and the session must be open
-and inside its time window (MVP rule).
+Faculty only. The faculty must be assigned to the session’s class. The session must be `OPEN`
+and `now() <= ends_at + 60 minutes`.
 
 Request:
 
@@ -399,6 +678,8 @@ Allowed reason codes:
 - `DEVICE_PROBLEM`
 - `OTHER`
 
+`OTHER` requires a non-empty note.
+
 Response `201 Created`:
 
 ```json
@@ -407,16 +688,17 @@ Response `201 Created`:
   "status": "MANUAL_VERIFIED",
   "method": "MANUAL",
   "verified_by": "...",
-  "manual_reason": "BATTERY_DEAD: Student showed college ID; phone battery was dead.",
+  "manual_reason_code": "BATTERY_DEAD",
+  "manual_reason_note": "Student showed college ID; phone battery was dead.",
   "recorded_at": "2026-12-14T09:10:00Z"
 }
 ```
 
 Rules:
 
-- A student cannot call this endpoint; role check is mandatory.
+- A student cannot call this endpoint; the role check is mandatory.
 - The student must be actively enrolled.
-- If an attendance row already exists, return `409 Conflict`; do not silently overwrite.
+- If any attendance row already exists, return `409 DUPLICATE_ATTENDANCE`; do not overwrite.
 - If a `FLAGGED_FOR_REVIEW` row exists, use the review endpoint instead.
 - The action writes an audit log with actor, session, student, reason and IP.
 - If the manual count for the session exceeds the configured ratio, add a
@@ -444,9 +726,28 @@ or
 }
 ```
 
-Response `200 OK` with the updated record. Approval sets `MANUAL_VERIFIED` but preserves
-`method = GPS` and the original `attempt_id`. Rejection sets `REJECTED` and keeps the record
-for audit. The action writes an audit log.
+Response `200 OK`:
+
+```json
+{
+  "attendance_id": "...",
+  "status": "MANUAL_VERIFIED",
+  "method": "GPS",
+  "verified_by": "...",
+  "review_note": "Student was present; GPS was unstable near the window.",
+  "updated_at": "2026-12-14T09:20:00Z"
+}
+```
+
+Rules:
+
+- Only a `FLAGGED_FOR_REVIEW` row can be reviewed. Any other status returns
+  `409 REVIEW_NOT_ALLOWED`.
+- Approval sets `MANUAL_VERIFIED`, preserves `method = GPS` and `attempt_id`, and requires a
+  review note.
+- Rejection sets `REJECTED`, preserves `method = GPS` and `attempt_id`, and requires a review
+  note. The row remains for audit and is final for that student/session.
+- The action writes `FLAGGED_ATTENDANCE_APPROVED` or `FLAGGED_ATTENDANCE_REJECTED`.
 
 ### `GET /attendance/history`
 
@@ -460,9 +761,33 @@ Query parameters: `class_id`, `session_id`, `student_id`, `status`, `from_date`,
 `page`, `page_size`. Students must not be able to use `student_id` to read another student’s
 history; the server ignores or rejects that parameter based on role.
 
-### `GET /attendance/session/{session_id}`
+Response `200 OK`:
 
-Faculty/admin view of a session:
+```json
+{
+  "items": [
+    {
+      "attendance_id": "...",
+      "session_id": "...",
+      "class": { "id": "...", "code": "CS301-A", "name": "DBMS Lab" },
+      "student": { "id": "...", "roll_number": "CS22-041", "full_name": "Asha Sharma" },
+      "status": "GPS_VERIFIED",
+      "method": "GPS",
+      "recorded_at": "2026-12-14T09:07:10Z"
+    }
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total": 1,
+  "total_pages": 1
+}
+```
+
+### `GET /sessions/{session_id}/attendance`
+
+Faculty/admin view of a session. Replaces the old duplicate `/attendance/session/{id}` route.
+
+Response `200 OK`:
 
 ```json
 {
@@ -516,7 +841,9 @@ Student dashboard summary:
 ```
 
 Only `GPS_VERIFIED` and `MANUAL_VERIFIED` count as present. `FLAGGED_FOR_REVIEW` and
-`REJECTED` do not count until resolved.
+`REJECTED` do not count until resolved. The denominator is completed sessions: status
+`CLOSED`, or status `OPEN` with `ends_at <= now()`. Cancelled and never-opened sessions do not
+count.
 
 ## 7. Reports
 
@@ -530,28 +857,37 @@ Only `GPS_VERIFIED` and `MANUAL_VERIFIED` count as present. `FLAGGED_FOR_REVIEW`
 
 CSV responses use `Content-Type: text/csv; charset=utf-8` and a
 `Content-Disposition: attachment; filename=...` header. Escape spreadsheet formula prefixes
-(`=`, `+`, `-`, `@`) in user-controlled fields to reduce CSV injection risk.
+(`=`, `+`, `-`, `@`) in user-controlled fields to reduce CSV injection risk. Use UTF-8 with a
+BOM only if Excel compatibility requires it; document the choice.
+
+Report queries accept `from_date` and `to_date`. The denominator is completed sessions only:
+status `CLOSED`, or status `OPEN` with `ends_at <= now()`. Cancelled and never-opened sessions
+are excluded. `FLAGGED_FOR_REVIEW` is reported separately and is not counted as present.
 
 ## 8. Admin overview, suspicious activity and audit
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| `GET` | `/admin/overview` | Admin | Counts of users, classes, devices, active sessions, flags |
+| `GET` | `/admin/overview` | Admin | Counts of users, classes, devices, active sessions and flags |
 | `GET` | `/admin/suspicious-attempts` | Admin | Filter by decision, mock signal, risk score, date |
 | `GET` | `/audit-logs` | Admin | Paginated audit history (`action`, `actor_id`, `from_date`) |
 | `GET` | `/audit-logs/{id}` | Admin | Single audit event |
 
 Audit actions include:
 
-- `USER_CREATED`, `USER_DEACTIVATED`, `USER_ROLE_CHANGED`
-- `DEVICE_BOUND`, `DEVICE_REVOKED`
-- `CLASS_CREATED`, `ENROLLMENT_ADDED`, `ENROLLMENT_DROPPED`
-- `GEOFENCE_CREATED`, `GEOFENCE_UPDATED`
-- `SESSION_CREATED`, `SESSION_OPENED`, `SESSION_CLOSED`
+- `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`, `USER_ACTIVATED`, `USER_ROLE_CHANGED`
+- `PASSWORD_CHANGED`, `PASSWORD_RESET`
+- `DEVICE_BOUND`, `DEVICE_REVOKED`, `DEVICE_ACTIVATED`
+- `CLASS_CREATED`, `CLASS_UPDATED`, `ENROLLMENT_ADDED`, `ENROLLMENT_DROPPED`
+- `GEOFENCE_CREATED`, `GEOFENCE_UPDATED`, `GEOFENCE_DEACTIVATED`
+- `SESSION_CREATED`, `SESSION_OPENED`, `SESSION_CLOSED`, `SESSION_CANCELLED`
 - `MANUAL_ATTENDANCE_CREATED`
 - `FLAGGED_ATTENDANCE_APPROVED`, `FLAGGED_ATTENDANCE_REJECTED`
 - `MANUAL_OVERRIDE_THRESHOLD_EXCEEDED`
 - `LOGIN_FAILED`, `REFRESH_TOKEN_REUSED`
+- `READINESS_CHECK_FAILED` (optional operational event)
+
+Audit logs are append-only. No endpoint updates or deletes them.
 
 ## 9. Error format
 
@@ -568,30 +904,56 @@ All application errors use one envelope:
 }
 ```
 
-FastAPI validation errors should be normalized into this envelope. Do not return stack traces
-or SQL errors to clients. Log the internal exception with the request ID.
+FastAPI validation errors are normalized into this envelope with
+`code = "VALIDATION_ERROR"` and field-level details. Do not return stack traces or SQL errors
+to clients. Log the internal exception with the request ID.
 
 Suggested codes:
 
 - `AUTH_INVALID_CREDENTIALS`
 - `AUTH_TOKEN_EXPIRED`
+- `AUTH_TOKEN_INVALID`
+- `AUTH_REFRESH_REUSED`
 - `AUTH_FORBIDDEN`
 - `USER_INACTIVE`
+- `EMAIL_ALREADY_REGISTERED`
+- `ROLL_NUMBER_ALREADY_REGISTERED`
+- `EMPLOYEE_ID_ALREADY_REGISTERED`
+- `PASSWORD_POLICY_VIOLATION`
+- `CURRENT_PASSWORD_INCORRECT`
+- `DEVICE_ALREADY_BOUND`
+- `DEVICE_NOT_BOUND`
+- `DEVICE_REVOKED`
+- `DEVICE_LIMIT_REACHED`
 - `NOT_ENROLLED`
+- `CLASS_NOT_FOUND`
+- `GEOFENCE_NOT_FOUND`
 - `SESSION_NOT_FOUND`
 - `SESSION_NOT_OPEN`
 - `SESSION_WINDOW_CLOSED`
-- `DEVICE_NOT_BOUND`
-- `DEVICE_REVOKED`
+- `SESSION_NOT_SCHEDULED`
+- `SESSION_ALREADY_OPEN`
+- `SESSION_HAS_ATTENDANCE`
 - `DUPLICATE_ATTENDANCE`
+- `IDEMPOTENCY_KEY_REUSED`
 - `OUTSIDE_GEOFENCE`
 - `POOR_GPS_ACCURACY`
 - `STALE_LOCATION`
+- `FUTURE_LOCATION`
 - `MOCK_LOCATION_DETECTED`
-- `IMPOSSIBLE_MOVEMENT`
 - `MANUAL_ATTENDANCE_CONFLICT`
+- `REVIEW_NOT_ALLOWED`
+- `INVALID_REASON_CODE`
 - `RATE_LIMITED`
+- `DATABASE_UNAVAILABLE`
+- `VALIDATION_ERROR`
+- `NOT_FOUND`
+- `CONFLICT`
 - `INTERNAL_ERROR`
+
+Flag reasons such as `BOUNDARY_UNCERTAINTY`, `MOCK_APP_OP_ENABLED`,
+`DEVELOPER_OPTIONS_ENABLED` and `IMPOSSIBLE_MOVEMENT` appear in the `reasons` array of a
+`202` response, not as error codes.
 
 ## 10. Pagination and filtering
 
@@ -599,7 +961,6 @@ List endpoints accept:
 
 - `page` (default 1, minimum 1)
 - `page_size` (default 20, maximum 100)
-- resource-specific filters
 
 Response:
 
@@ -613,7 +974,10 @@ Response:
 }
 ```
 
-## 11. API security requirements
+Invalid pagination values return `422 VALIDATION_ERROR`. List responses never include password
+hashes, token hashes, full device installation IDs or raw database connection details.
+
+## 11. Security requirements
 
 1. Every route declares its allowed roles explicitly.
 2. Resource ownership is checked in the service layer, not only by route prefix.
@@ -621,7 +985,7 @@ Response:
 4. Faculty cannot create attendance for another faculty’s class.
 5. Admin cannot mark GPS attendance on behalf of a student.
 6. All write endpoints are audited where the action is security-relevant.
-7. Rate-limit login, registration, check-in and manual attendance.
+7. Rate-limit login, registration, refresh, check-in and manual attendance.
 8. Use HTTPS in production; never send tokens over plain HTTP.
 9. CORS allow-list: local development origins, the Vercel domain and the Capacitor app
    origin(s). Do not use `*` with credentials.
@@ -629,3 +993,18 @@ Response:
 11. Log request IDs for diagnosis; never log passwords, tokens or full addresses.
 12. Return `404` rather than leaking whether a resource exists when the caller is not allowed
     to know.
+13. Refresh tokens are stored in Android secure storage. Web storage is a documented XSS
+    limitation for the MVP; a production version should use an httpOnly cookie with CSRF
+    protection.
+14. The API must fail closed if PostGIS distance calculation fails.
+
+## 12. Versioning and compatibility
+
+- The API version is part of the path: `/api/v1`.
+- Additive response fields are allowed within v1.
+- Removing a field, changing a status code, changing an enum meaning or changing an
+  authorization rule requires a new version or a documented migration.
+- Enum additions must be tolerated by clients; clients should display an unknown status
+  defensively rather than crashing.
+- The OpenAPI schema at `/openapi.json` is the machine-readable contract. CI should compare
+  it for accidental breaking changes once the API is implemented.

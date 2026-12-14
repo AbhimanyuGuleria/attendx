@@ -227,7 +227,7 @@ end to end, and prepare the repository for GitHub.
 - [x] Environment checker fixed and verified
 - [x] Emulator boot verified for functional development (slow on the 8 GB host)
 - [ ] Supabase project created
-- [ ] GitHub repository published
+- [x] GitHub repository published
 
 ### Follow-up after commit `e7f2742`
 
@@ -249,3 +249,85 @@ end to end, and prepare the repository for GitHub.
 - Re-ran backend checks after the follow-up: 3 tests passed, ruff clean.
 - The Android booted cleanly with the Google APIs image, so switching to an AOSP image is not
   needed right now.
+
+---
+
+## Session 2 — 14 December 2026
+
+### Objective
+
+Publish the repository, create the Supabase project, freeze the database/API design, and start
+Phase 2 implementation.
+
+### Completed
+
+- Installed GitHub CLI 2.106.1 with winget and authenticated as `AbhimanyuGuleria`.
+- Created the public repository <https://github.com/AbhimanyuGuleria/attendx> and pushed
+  `main`.
+- Added repository topics: FastAPI, Next.js, TypeScript, PostGIS, Supabase, Android, Capacitor,
+  attendance system, geolocation and UROP.
+- The GitHub Actions CI run passed for both jobs (`49290292145`, 25 seconds).
+- Installed Supabase CLI 3.6.0 with npm. The automatic login flow cannot run in the
+  non-interactive agent shell; a Windows Terminal login window was opened for the owner.
+- Reviewed `01_ARCHITECTURE.md`, `02_DATABASE_DESIGN.md` and `03_API_CONTRACT.md` for
+  inconsistencies before writing migrations.
+- Wrote `docs/06_PHASE1_FREEZE.md` and rewrote the database and API documents as frozen v1.0
+  contracts.
+- Updated the architecture folder tree, README status, repository link and roadmap.
+
+### Design decisions frozen
+
+- Refresh tokens use a `family_id`; reuse of a rotated token revokes the family. Access tokens
+  carry `token_version`, which is incremented on password change, role change or deactivation.
+- `attendance_attempts` has no `method` column because the table contains only GPS attempts.
+- Attempt reasons are a JSONB array of machine-readable codes, not free text.
+- A session always uses its class’s geofence snapshot; the client cannot select a geofence.
+- Only one session per class can be `OPEN` at a time.
+- Manual attendance is allowed while the session is `OPEN` and up to 60 minutes after
+  `ends_at`.
+- A rejected check-in attempt has no attendance row and may be retried. A reviewed rejection
+  is final for that student/session.
+- `GET /sessions/{session_id}/attendance` is the canonical session roster endpoint; the
+  duplicate `/attendance/session/{id}` route was removed.
+- Reports count only completed sessions: `ends_at <= now()` and status not `CANCELLED`.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| GitHub repository visibility | Public |
+| GitHub Actions CI | Backend and frontend jobs passed |
+| Git remote | `origin` points to `AbhimanyuGuleria/attendx` |
+| Phase 1 documents | Database and API contracts cross-checked; duplicate route removed |
+| Backend tests and lint | Unchanged from Phase 0: 3 passed, ruff clean |
+
+### Errors encountered and resolved
+
+- The initial push was rejected because the GitHub CLI OAuth token lacked the `workflow`
+  scope needed for `.github/workflows/ci.yml`. Refreshed the token with the `workflow` scope
+  and pushed successfully.
+- `gh auth refresh --web` is not a valid flag; the working command is
+  `gh auth refresh --scopes workflow --clipboard`.
+- `supabase login` refuses to start its automatic browser flow in a non-TTY environment.
+  `winpty` also reported `stdin is not a tty`. A visible Windows Terminal window running
+  `supabase login` was opened for the owner to complete the browser approval.
+- The Supabase CLI command is `supabase orgs list`, not `supabase organizations list`.
+
+### Next steps
+
+1. Complete the Supabase browser login, create the project in Mumbai (`ap-south-1`), enable
+   PostGIS in `extensions`, and write the local `backend/.env`.
+2. Commit the Phase 1 design freeze.
+3. Implement SQLAlchemy models, Alembic migrations, the admin seed command, JWT
+   authentication, RBAC and `/ready`.
+4. Verify the migration against the live Supabase database.
+5. Add the collaborator to the GitHub repository for APK testing.
+
+### Completion checklist for Session 2
+
+- [x] Public GitHub repository created and pushed
+- [x] GitHub Actions CI verified
+- [x] Phase 1 database and API design frozen
+- [ ] Supabase project created
+- [ ] Phase 2 schema and authentication implemented
+- [ ] Collaborator added as a repository contributor

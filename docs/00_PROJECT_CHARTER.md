@@ -277,6 +277,9 @@ The project is complete when:
 3. **Toolchain:** JDK 21 was installed and configured on 14 December 2026. The Android Studio
    installer stalled, so Google’s command-line SDK tools, Platform 36, the emulator and the
    `AttendX_API_36` AVD were installed on `I:` instead. Android Studio is optional.
-4. **GitHub:** publish the local repository as a public GitHub repository named `attendx`
-   after the Phase 0 scaffold is verified. The scaffold was verified locally on 14 December 2026;
-   creating the remote and pushing remain owner actions.
+4. **GitHub:** the repository is published at
+   <https://github.com/AbhimanyuGuleria/attendx>. The Phase 0 scaffold was verified locally on
+   14 December 2026, pushed to `main`, and the GitHub Actions workflow passed.
+5. **Design freeze:** the database and API design were frozen on 14 December 2026 in
+   [`06_PHASE1_FREEZE.md`](06_PHASE1_FREEZE.md). Phase 2 implements SQLAlchemy models, Alembic
+   migrations, JWT authentication and RBAC against that contract.

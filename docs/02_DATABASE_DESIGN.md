@@ -1,23 +1,45 @@
 # AttendX — Database Design
 
-**Status:** Proposed Phase 0 baseline. The schema is implemented with SQLAlchemy models and
-Alembic migrations in Phase 2.
+**Status:** Frozen v1.0 — 14 December 2026. This schema is implemented with SQLAlchemy models
+and Alembic migrations in Phase 2.
 
-Database: PostgreSQL 15+ via Supabase. Required extensions: `postgis`, `pgcrypto` (and
-optionally `citext`). All timestamps are stored as `TIMESTAMPTZ` in UTC.
+Database: PostgreSQL 15+ via Supabase. Required extensions: `postgis` and `pgcrypto`, installed
+in the `extensions` schema. All timestamps are `TIMESTAMPTZ` and are handled in UTC.
+
+The companion decision record is [`06_PHASE1_FREEZE.md`](06_PHASE1_FREEZE.md). If this document
+and the freeze record disagree, the freeze record wins until both are corrected.
 
 ## 1. Design principles
 
 1. **One final attendance row per student per session.** Enforced by a unique constraint.
-2. **Every check-in attempt is retained.** Rejected attempts do not block a later retry.
-3. **Geofence values are snapshotted into the session.** Historical sessions are reproducible.
-4. **No client-calculated decision is stored as trusted truth.** Store the evidence and the
-   server’s computed decision.
-5. **Audit events are append-only.** No application endpoint updates or deletes them.
-6. **No direct browser/Android database access.** The FastAPI service is the only database
-   client; RLS is enabled as defense-in-depth.
+2. **Every business-level check-in attempt is retained.** Rejected attempts do not block a
+   later retry.
+3. **A reviewed rejection is final.** A `REJECTED` attendance row remains for audit.
+4. **Geofence values are snapshotted into the session.** Historical sessions are reproducible.
+5. **No client-calculated decision is trusted.** Store evidence and the server’s decision.
+6. **Audit events are append-only.** A database trigger rejects updates and deletes.
+7. **No direct browser/Android database access.** FastAPI is the only client. RLS is enabled
+   as defense-in-depth, with no policies for public client roles.
+8. **Soft deletion for referenced records.** Users, classes, geofences and devices are
+   deactivated, not hard-deleted.
 
-## 2. Entity-relationship diagram
+## 2. Extensions, schema and search path
+
+```sql
+create extension if not exists postgis with schema extensions;
+create extension if not exists pgcrypto with schema extensions;
+```
+
+The application role must resolve PostGIS types and functions. Set:
+
+```sql
+alter role attendx_app set search_path = public, extensions;
+```
+
+For the MVP the backend may connect as the Supabase `postgres` role. A dedicated `attendx_app`
+role is required before claiming that RLS or least privilege has been verified.
+
+## 3. Entity-relationship diagram
 
 ```mermaid
 erDiagram
@@ -28,7 +50,7 @@ erDiagram
     USERS ||--o{ CLASSES : teaches
     GEOFENCES ||--o{ CLASSES : default_for
     CLASSES ||--o{ SESSIONS : schedules
-    USERS ||--o{ SESSIONS : creates
+    USERS ||--o{ SESSIONS : teaches
     GEOFENCES ||--o{ SESSIONS : snapshots
     SESSIONS ||--o{ ATTENDANCE_ATTEMPTS : receives
     USERS ||--o{ ATTENDANCE_ATTEMPTS : submits
@@ -49,6 +71,7 @@ erDiagram
         varchar employee_id UK
         varchar department
         boolean is_active
+        integer token_version
         timestamptz created_at
     }
 
@@ -60,7 +83,7 @@ erDiagram
         varchar model
         boolean is_active
         timestamptz bound_at
-        timestamptz last_seen_at
+        timestamptz revoked_at
     }
 
     CLASSES {
@@ -105,6 +128,7 @@ erDiagram
         timestamptz location_timestamp
         attempt_decision decision
         double distance_m
+        jsonb reasons
         jsonb signals
     }
 
@@ -116,7 +140,7 @@ erDiagram
         attendance_status status
         attendance_method method
         uuid verified_by FK
-        text manual_reason
+        text review_note
     }
 
     AUDIT_LOGS {
@@ -130,7 +154,7 @@ erDiagram
     }
 ```
 
-## 3. Enumerated types
+## 4. Enumerated types
 
 ```sql
 CREATE TYPE user_role AS ENUM ('STUDENT', 'FACULTY', 'ADMIN');
@@ -144,279 +168,443 @@ CREATE TYPE attendance_status AS ENUM (
   'REJECTED'
 );
 CREATE TYPE attendance_method AS ENUM ('GPS', 'MANUAL');
+CREATE TYPE manual_reason_code AS ENUM (
+  'BATTERY_DEAD',
+  'GPS_UNAVAILABLE',
+  'NO_INTERNET',
+  'DEVICE_PROBLEM',
+  'OTHER'
+);
 ```
 
-`REJECTED` exists in `attendance_status` so a faculty review can explicitly reject a flagged
-record. Rejected check-in attempts normally live only in `attendance_attempts`.
+`REJECTED` exists in `attendance_status` only for a reviewed flagged record. A rejected
+check-in attempt exists only in `attendance_attempts` and does not create an attendance row.
 
-## 4. Tables
+## 5. Tables
 
-### 4.1 `users`
+### 5.1 `users`
 
 | Column | Type | Constraints / notes |
 |---|---|---|
 | `id` | UUID | PK, default `gen_random_uuid()` |
-| `email` | VARCHAR(255) | NOT NULL, UNIQUE; store lowercase |
+| `email` | VARCHAR(255) | NOT NULL, UNIQUE, lowercase |
 | `password_hash` | TEXT | NOT NULL; Argon2id hash |
 | `full_name` | VARCHAR(120) | NOT NULL |
 | `role` | `user_role` | NOT NULL |
-| `roll_number` | VARCHAR(40) | UNIQUE, required for students |
-| `employee_id` | VARCHAR(40) | UNIQUE, required for faculty |
+| `roll_number` | VARCHAR(40) | UNIQUE, required only for students |
+| `employee_id` | VARCHAR(40) | UNIQUE, required only for faculty |
 | `department` | VARCHAR(80) | Nullable |
 | `phone` | VARCHAR(20) | Nullable |
 | `is_active` | BOOLEAN | NOT NULL, default true |
+| `token_version` | INTEGER | NOT NULL, default 0; bump to revoke access tokens |
+| `last_login_at` | TIMESTAMPTZ | Nullable |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, default now() |
 
-Role-specific checks:
+Constraints:
 
 ```sql
 ALTER TABLE users
-  ADD CONSTRAINT users_student_roll_chk
-  CHECK (role <> 'STUDENT' OR roll_number IS NOT NULL),
-  ADD CONSTRAINT users_faculty_employee_chk
-  CHECK (role <> 'FACULTY' OR employee_id IS NOT NULL);
+  ADD CONSTRAINT users_email_lower_chk CHECK (email = lower(email)),
+  ADD CONSTRAINT users_role_fields_chk CHECK (
+    (role = 'STUDENT' AND roll_number IS NOT NULL AND employee_id IS NULL)
+    OR (role = 'FACULTY' AND employee_id IS NOT NULL AND roll_number IS NULL)
+    OR (role = 'ADMIN' AND roll_number IS NULL AND employee_id IS NULL)
+  ),
+  ADD CONSTRAINT users_token_version_chk CHECK (token_version >= 0);
 ```
 
-The API must also enforce the role when reading these fields. A database check cannot verify
-that a `roll_number` is genuine.
+Indexes: `users(role)`, `users(is_active)`. The unique constraints on `email`, `roll_number`
+and `employee_id` also create indexes. `full_name` and email search will use `ILIKE`; add a
+`pg_trgm` index only if profiling shows a need.
 
-Indexes: `users(role)`, `users(is_active)`, unique index on `lower(email)` if `citext` is not
-used.
+Role-specific fields are also checked in the service layer. The database check enforces the
+shape; it cannot verify that a roll number is genuine.
 
-### 4.2 `devices`
+### 5.2 `devices`
 
 | Column | Type | Constraints / notes |
 |---|---|---|
 | `id` | UUID | PK |
-| `user_id` | UUID | FK `users(id)` ON DELETE CASCADE |
-| `installation_id_hash` | CHAR(64) | SHA-256 of the app installation UUID |
-| `platform` | VARCHAR(20) | `ANDROID` (default) |
-| `manufacturer` | VARCHAR(80) | Device metadata |
-| `model` | VARCHAR(80) | Device metadata |
-| `os_version` | VARCHAR(40) | Android version |
-| `app_version` | VARCHAR(40) | Installed app version |
+| `user_id` | UUID | NOT NULL, FK `users(id)` ON DELETE CASCADE |
+| `installation_id_hash` | CHAR(64) | NOT NULL; SHA-256 hex of the installation UUID |
+| `platform` | VARCHAR(20) | NOT NULL, default `ANDROID`; `ANDROID` or `IOS` |
+| `manufacturer` | VARCHAR(80) | Nullable |
+| `model` | VARCHAR(80) | Nullable |
+| `os_version` | VARCHAR(40) | Nullable |
+| `app_version` | VARCHAR(40) | Nullable |
 | `public_key` | TEXT | Nullable; reserved for future offline signatures |
-| `is_active` | BOOLEAN | Default true |
-| `bound_at` | TIMESTAMPTZ | Default now() |
-| `last_seen_at` | TIMESTAMPTZ | Updated on check-in |
+| `is_active` | BOOLEAN | NOT NULL, default true |
+| `bound_at` | TIMESTAMPTZ | NOT NULL, default now() |
+| `last_seen_at` | TIMESTAMPTZ | Nullable |
 | `revoked_at` | TIMESTAMPTZ | Nullable |
+| `created_at` | TIMESTAMPTZ | NOT NULL, default now() |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() |
 
 Constraints:
 
 - `UNIQUE (user_id, installation_id_hash)`.
-- MVP policy: at most 2 active devices per student. Enforced in service logic, with an admin
-  override to revoke the old device.
+- Partial unique index: `UNIQUE (installation_id_hash) WHERE is_active`. One installation
+  cannot be actively bound to two users. A shared phone must be revoked by an admin before
+  another user binds it.
+- `CHECK (installation_id_hash ~ '^[0-9a-f]{64}$')`.
+- `CHECK (platform IN ('ANDROID', 'IOS'))`.
+- `CHECK ((is_active AND revoked_at IS NULL) OR (NOT is_active AND revoked_at IS NOT NULL))`.
 
-Limitations: the installation ID is generated by the app and can be copied or spoofed. This
-is device binding, not hardware attestation.
+The “at most two active devices per student” rule is enforced in the service layer. A database
+trigger would be possible, but the policy is expected to change and is not a data-integrity
+invariant.
 
-### 4.3 `refresh_tokens`
+Limitations: the installation ID is generated by the app and can be copied or spoofed. This is
+device binding, not hardware attestation.
 
-Not in the original eight-table list, but required for secure, revocable sessions.
+### 5.3 `refresh_tokens`
 
 | Column | Type | Constraints / notes |
 |---|---|---|
 | `id` | UUID | PK |
-| `user_id` | UUID | FK `users(id)` ON DELETE CASCADE |
-| `device_id` | UUID | FK `devices(id)` ON DELETE SET NULL |
-| `token_hash` | CHAR(64) | SHA-256 of the refresh token, UNIQUE |
+| `user_id` | UUID | NOT NULL, FK `users(id)` ON DELETE CASCADE |
+| `device_id` | UUID | Nullable, FK `devices(id)` ON DELETE SET NULL |
+| `family_id` | UUID | NOT NULL; shared by a rotation chain |
+| `parent_id` | UUID | Nullable, FK `refresh_tokens(id)` ON DELETE SET NULL |
+| `replaced_by_id` | UUID | Nullable, FK `refresh_tokens(id)` ON DELETE SET NULL |
+| `token_hash` | CHAR(64) | NOT NULL, UNIQUE; SHA-256 hex |
+| `issued_at` | TIMESTAMPTZ | NOT NULL, default now() |
 | `expires_at` | TIMESTAMPTZ | NOT NULL |
 | `revoked_at` | TIMESTAMPTZ | Nullable |
-| `created_at` | TIMESTAMPTZ | Default now() |
+| `revoked_reason` | VARCHAR(40) | Nullable |
+| `created_ip` | INET | Nullable |
+| `user_agent` | TEXT | Nullable |
 
-Only the hash is stored. A logout or device revocation sets `revoked_at`. Refresh-token
-rotation revokes the old row and creates a new one.
+Constraints:
 
-### 4.4 `geofences`
+- `CHECK (token_hash ~ '^[0-9a-f]{64}$')`.
+- `CHECK (expires_at > issued_at)`.
+- `CHECK (revoked_at IS NULL OR revoked_reason IS NOT NULL)`.
+- `CHECK (revoked_reason IS NULL OR revoked_reason IN (
+    'LOGOUT', 'ROTATED', 'REUSED', 'PASSWORD_CHANGED', 'DEVICE_REVOKED',
+    'ADMIN_REVOKED', 'EXPIRED'
+  ))`.
+
+Indexes: `refresh_tokens(user_id)`, `refresh_tokens(family_id)`,
+`refresh_tokens(expires_at)`, and a partial index on `(user_id) WHERE revoked_at IS NULL`.
+
+Rotation rules:
+
+1. A refresh request looks up the token by SHA-256 hash.
+2. A missing, expired or revoked token returns `401`.
+3. If a token was already rotated or revoked and is presented again, the server revokes the
+   whole `family_id`, writes `REFRESH_TOKEN_REUSED`, and returns `401`.
+4. A valid token is marked `ROTATED`; a new token is inserted with the same `family_id`,
+   `parent_id` set to the old token, and the old row’s `replaced_by_id` set to the new token.
+5. Logout revokes the entire family. Password change and device revocation revoke all active
+   tokens for the user or device and increment `users.token_version`.
+
+Only hashes are stored. The raw refresh token is returned once to the client.
+
+### 5.4 `geofences`
 
 | Column | Type | Constraints / notes |
 |---|---|---|
 | `id` | UUID | PK |
 | `name` | VARCHAR(120) | NOT NULL |
-| `address` | TEXT | Optional description |
+| `address` | TEXT | Nullable |
 | `center` | GEOGRAPHY(POINT, 4326) | NOT NULL |
 | `radius_m` | INTEGER | NOT NULL, `CHECK (radius_m BETWEEN 5 AND 500)` |
-| `is_active` | BOOLEAN | Default true |
-| `created_by` | UUID | FK `users(id)` |
-| `created_at` | TIMESTAMPTZ | Default now() |
-| `updated_at` | TIMESTAMPTZ | Default now() |
+| `is_active` | BOOLEAN | NOT NULL, default true |
+| `created_by` | UUID | Nullable, FK `users(id)` ON DELETE SET NULL |
+| `created_at` | TIMESTAMPTZ | NOT NULL, default now() |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() |
 
-Index: `CREATE INDEX geofences_center_gix ON geofences USING GIST (center);`
+Indexes: `GIST (center)`, `(is_active)`. The API accepts latitude/longitude and builds the
+point with longitude first. Clients never send WKT.
 
-### 4.5 `classes`
+### 5.5 `classes`
 
 | Column | Type | Constraints / notes |
 |---|---|---|
 | `id` | UUID | PK |
-| `code` | VARCHAR(30) | NOT NULL, UNIQUE (e.g., `CS301-A`) |
+| `code` | VARCHAR(30) | NOT NULL, UNIQUE, uppercase |
 | `name` | VARCHAR(120) | NOT NULL |
 | `subject` | VARCHAR(120) | NOT NULL |
 | `department` | VARCHAR(80) | Nullable |
 | `semester` | VARCHAR(20) | Nullable |
-| `faculty_id` | UUID | FK `users(id)`; must be a faculty user |
-| `geofence_id` | UUID | FK `geofences(id)`; default classroom |
-| `is_active` | BOOLEAN | Default true |
-| `created_at` | TIMESTAMPTZ | Default now() |
-| `updated_at` | TIMESTAMPTZ | Default now() |
+| `faculty_id` | UUID | NOT NULL, FK `users(id)` ON DELETE RESTRICT |
+| `geofence_id` | UUID | NOT NULL, FK `geofences(id)` ON DELETE RESTRICT |
+| `is_active` | BOOLEAN | NOT NULL, default true |
+| `created_at` | TIMESTAMPTZ | NOT NULL, default now() |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() |
 
-MVP assumes one faculty member per class. Co-teaching would use a `class_faculty` join table
-later.
+Constraints: `UNIQUE (code)`, `CHECK (code = upper(code))`, and non-empty trimmed names.
+Indexes: `classes(faculty_id)`, `classes(geofence_id)`, `classes(is_active)`.
 
-### 4.6 `enrollments`
+The service verifies that `faculty_id` refers to an active `FACULTY` user and that
+`geofence_id` refers to an active geofence. A database trigger may enforce the role later, but
+it is not part of the initial migration.
+
+### 5.6 `enrollments`
 
 | Column | Type | Constraints / notes |
 |---|---|---|
 | `id` | UUID | PK |
-| `class_id` | UUID | FK `classes(id)` ON DELETE CASCADE |
-| `student_id` | UUID | FK `users(id)` ON DELETE CASCADE |
-| `status` | `enrollment_status` | Default `ACTIVE` |
-| `enrolled_at` | TIMESTAMPTZ | Default now() |
+| `class_id` | UUID | NOT NULL, FK `classes(id)` ON DELETE CASCADE |
+| `student_id` | UUID | NOT NULL, FK `users(id)` ON DELETE CASCADE |
+| `status` | `enrollment_status` | NOT NULL, default `ACTIVE` |
+| `enrolled_at` | TIMESTAMPTZ | NOT NULL, default now() |
+| `dropped_at` | TIMESTAMPTZ | Nullable |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() |
 
-Constraints and indexes:
+Constraints:
 
 - `UNIQUE (class_id, student_id)`.
-- Index on `student_id` for student dashboards.
-- The service layer must verify that `student_id` refers to a `STUDENT` user.
+- `CHECK ((status = 'ACTIVE' AND dropped_at IS NULL)
+  OR (status = 'DROPPED' AND dropped_at IS NOT NULL))`.
 
-### 4.7 `sessions`
+Indexes: `enrollments(student_id)`, `enrollments(class_id, status)`.
+
+The service verifies that `student_id` refers to an active `STUDENT` user. Bulk enrolment
+reports per-ID successes and failures rather than silently skipping invalid entries.
+
+### 5.7 `sessions`
 
 | Column | Type | Constraints / notes |
 |---|---|---|
 | `id` | UUID | PK |
-| `class_id` | UUID | FK `classes(id)` ON DELETE CASCADE |
-| `faculty_id` | UUID | FK `users(id)` |
-| `geofence_id` | UUID | FK `geofences(id)` |
-| `title` | VARCHAR(120) | Optional label |
-| `center_snapshot` | GEOGRAPHY(POINT, 4326) | NOT NULL; copied at creation |
-| `radius_m_snapshot` | INTEGER | NOT NULL; copied at creation |
+| `class_id` | UUID | NOT NULL, FK `classes(id)` ON DELETE RESTRICT |
+| `faculty_id` | UUID | NOT NULL, FK `users(id)` ON DELETE RESTRICT |
+| `geofence_id` | UUID | NOT NULL, FK `geofences(id)` ON DELETE RESTRICT |
+| `title` | VARCHAR(120) | Nullable |
+| `center_snapshot` | GEOGRAPHY(POINT, 4326) | NOT NULL; copied from the class geofence |
+| `radius_m_snapshot` | INTEGER | NOT NULL; copied from the class geofence |
 | `starts_at` | TIMESTAMPTZ | NOT NULL |
 | `ends_at` | TIMESTAMPTZ | NOT NULL |
-| `status` | `session_status` | Default `SCHEDULED` |
+| `status` | `session_status` | NOT NULL, default `SCHEDULED` |
 | `opened_at` | TIMESTAMPTZ | Nullable |
 | `closed_at` | TIMESTAMPTZ | Nullable |
-| `created_at` | TIMESTAMPTZ | Default now() |
-| `updated_at` | TIMESTAMPTZ | Default now() |
+| `cancelled_at` | TIMESTAMPTZ | Nullable |
+| `created_by` | UUID | NOT NULL, FK `users(id)` ON DELETE RESTRICT |
+| `created_at` | TIMESTAMPTZ | NOT NULL, default now() |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() |
 
 Constraints:
 
 - `CHECK (ends_at > starts_at)`.
-- Optional check: maximum session length (for example 4 hours) to prevent accidental
-  all-day sessions.
-- Index `(class_id, starts_at)`, `(status, starts_at, ends_at)`.
+- `CHECK (ends_at <= starts_at + interval '4 hours')`.
+- `CHECK (radius_m_snapshot BETWEEN 5 AND 500)`.
+- Status timestamp consistency:
+  - `CHECK (status <> 'OPEN' OR opened_at IS NOT NULL)`.
+  - `CHECK (status <> 'CLOSED' OR (opened_at IS NOT NULL AND closed_at IS NOT NULL))`.
+  - `CHECK (status <> 'CANCELLED' OR cancelled_at IS NOT NULL)`.
+  - `CHECK (status <> 'SCHEDULED' OR (opened_at IS NULL AND closed_at IS NULL
+    AND cancelled_at IS NULL))`.
 
-The active-session query uses server time:
+Indexes:
 
-```sql
-WHERE status = 'OPEN'
-  AND now() BETWEEN starts_at AND ends_at;
-```
+- `sessions(class_id, starts_at DESC)`.
+- `sessions(faculty_id, starts_at DESC)`.
+- `sessions(status, starts_at, ends_at)`.
+- Partial unique index: `UNIQUE (class_id) WHERE status = 'OPEN'`. Only one open session per
+  class.
 
-`status = 'OPEN'` alone is not enough.
+The service also rejects overlapping non-cancelled sessions for the same class. A PostgreSQL
+exclusion constraint could enforce this later; it is not required for the MVP.
 
-### 4.8 `attendance_attempts`
+The session uses the class’s geofence at creation time. The client cannot choose a different
+geofence. `faculty_id` is copied from the class; `created_by` is the authenticated faculty
+member.
 
-Append-only evidence for every check-in request.
+### 5.8 `attendance_attempts`
+
+Append-only evidence for every business-level GPS check-in request.
 
 | Column | Type | Constraints / notes |
 |---|---|---|
 | `id` | UUID | PK |
-| `request_id` | UUID | NOT NULL, UNIQUE; idempotency key generated by client |
-| `session_id` | UUID | FK `sessions(id)` ON DELETE CASCADE |
-| `student_id` | UUID | FK `users(id)` |
-| `device_id` | UUID | FK `devices(id)`; nullable only for diagnostic cases |
-| `method` | `attendance_method` | `GPS` for this table |
-| `latitude` | DOUBLE PRECISION | NOT NULL; range checked by API |
-| `longitude` | DOUBLE PRECISION | NOT NULL; range checked by API |
-| `location_point` | GEOGRAPHY(POINT, 4326) | NOT NULL; server-built from lat/lon |
-| `accuracy_m` | REAL | NOT NULL, > 0 |
+| `request_id` | UUID | NOT NULL, UNIQUE; client idempotency key |
+| `payload_hash` | CHAR(64) | NOT NULL; SHA-256 of canonical request JSON |
+| `session_id` | UUID | NOT NULL, FK `sessions(id)` ON DELETE RESTRICT |
+| `student_id` | UUID | NOT NULL, FK `users(id)` ON DELETE RESTRICT |
+| `device_id` | UUID | NOT NULL, FK `devices(id)` ON DELETE RESTRICT |
+| `latitude` | DOUBLE PRECISION | NOT NULL, `CHECK (latitude BETWEEN -90 AND 90)` |
+| `longitude` | DOUBLE PRECISION | NOT NULL, `CHECK (longitude BETWEEN -180 AND 180)` |
+| `location_point` | GEOGRAPHY(POINT, 4326) | NOT NULL; built by the server |
+| `accuracy_m` | REAL | NOT NULL, `CHECK (accuracy_m > 0 AND accuracy_m <= 10000)` |
 | `location_timestamp` | TIMESTAMPTZ | NOT NULL; reported by the device |
-| `submitted_at` | TIMESTAMPTZ | NOT NULL, default now() |
-| `distance_m` | DOUBLE PRECISION | Server-computed |
+| `submitted_at` | TIMESTAMPTZ | NOT NULL, default now(); server receive time |
+| `distance_m` | DOUBLE PRECISION | Nullable, `CHECK (distance_m >= 0)` |
 | `decision` | `attempt_decision` | NOT NULL |
-| `risk_score` | SMALLINT | 0–100, nullable |
-| `signals` | JSONB | Raw-ish evidence and rule results |
-| `reject_reason` | TEXT | Nullable; short code plus explanation |
+| `risk_score` | SMALLINT | Nullable, `CHECK (risk_score BETWEEN 0 AND 100)` |
+| `reasons` | JSONB | NOT NULL, default `[]`; array of rule codes |
+| `signals` | JSONB | NOT NULL, default `{}`; raw risk evidence |
 | `ip_address` | INET | Nullable |
 | `user_agent` | TEXT | Nullable |
-| `created_at` | TIMESTAMPTZ | Default now() |
 
-Constraints and indexes:
+Constraints:
 
 - `UNIQUE (request_id)`.
-- Index `(session_id, student_id)`, `(student_id, created_at DESC)`, `(decision)`.
-- Index `GIST (location_point)` only if location history queries need it; not required for
-  the MVP.
+- `CHECK (jsonb_typeof(reasons) = 'array')`.
+- `CHECK (jsonb_typeof(signals) = 'object')`.
+- `CHECK (
+    (decision = 'ACCEPTED' AND jsonb_array_length(reasons) = 0)
+    OR (decision IN ('FLAGGED', 'REJECTED') AND jsonb_array_length(reasons) > 0)
+  )`.
 
-Idempotency rule: if the same `request_id` arrives again, return the original stored attempt
-and its associated attendance. Do not insert a second attempt.
+Indexes: `(session_id, student_id)`, `(student_id, submitted_at DESC)`,
+`(decision, submitted_at DESC)`, `(session_id, decision)`. A GIST index on `location_point` is
+not needed for the MVP; it can be added if location-history analysis requires it.
 
-### 4.9 `attendance`
+The table has no `method` column: every attempt in this table is a GPS attempt. `signals`
+contains the native evidence and rule results, for example:
+
+```json
+{
+  "provider": "fused",
+  "mock_location": false,
+  "mock_app_op_enabled": false,
+  "developer_options_enabled": true,
+  "location_age_s": 8.4,
+  "speed_mps": 1.2,
+  "previous_attempt_id": null,
+  "rules": ["DEVELOPER_OPTIONS"]
+}
+```
+
+`reasons` uses machine-readable codes such as `OUTSIDE_GEOFENCE`, `POOR_GPS_ACCURACY`,
+`STALE_LOCATION`, `FUTURE_LOCATION`, `MOCK_LOCATION_DETECTED`, `MOCK_APP_OP_ENABLED`,
+`DEVELOPER_OPTIONS_ENABLED`, `IMPOSSIBLE_MOVEMENT` and `BOUNDARY_UNCERTAINTY`.
+
+Idempotency: if the same `request_id` arrives again, compare the stored `payload_hash`. If it
+matches, return the original outcome without inserting. If it differs, return `409`.
+
+### 5.9 `attendance`
 
 Final attendance record. At most one row per student per session.
 
 | Column | Type | Constraints / notes |
 |---|---|---|
 | `id` | UUID | PK |
-| `session_id` | UUID | FK `sessions(id)` ON DELETE CASCADE |
-| `student_id` | UUID | FK `users(id)` |
-| `attempt_id` | UUID | FK `attendance_attempts(id)`, nullable for manual entry |
+| `session_id` | UUID | NOT NULL, FK `sessions(id)` ON DELETE RESTRICT |
+| `student_id` | UUID | NOT NULL, FK `users(id)` ON DELETE RESTRICT |
+| `attempt_id` | UUID | Nullable, FK `attendance_attempts(id)` ON DELETE RESTRICT |
 | `status` | `attendance_status` | NOT NULL |
 | `method` | `attendance_method` | NOT NULL |
-| `verified_by` | UUID | FK `users(id)`, nullable |
-| `manual_reason` | TEXT | Nullable |
-| `review_note` | TEXT | Nullable; faculty decision on a flagged attempt |
-| `recorded_at` | TIMESTAMPTZ | Default now() |
-| `created_at` | TIMESTAMPTZ | Default now() |
-| `updated_at` | TIMESTAMPTZ | Default now() |
+| `verified_by` | UUID | Nullable, FK `users(id)` ON DELETE SET NULL |
+| `manual_reason_code` | `manual_reason_code` | Nullable |
+| `manual_reason_note` | TEXT | Nullable |
+| `review_note` | TEXT | Nullable |
+| `recorded_at` | TIMESTAMPTZ | NOT NULL, default now() |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() |
 
 Constraints:
 
 - `UNIQUE (session_id, student_id)`. This is the duplicate-attendance constraint.
 - `CHECK (method <> 'GPS' OR attempt_id IS NOT NULL)`.
 - `CHECK (method <> 'MANUAL' OR attempt_id IS NULL)`.
-- `CHECK (status <> 'MANUAL_VERIFIED' OR (verified_by IS NOT NULL AND manual_reason IS NOT NULL))`.
-- A GPS `FLAGGED_FOR_REVIEW` row has `attempt_id` set and `verified_by` null.
-- A faculty-approved flagged row keeps `method = 'GPS'`, `attempt_id`, and sets
-  `status = 'MANUAL_VERIFIED'`, `verified_by`, `manual_reason` or `review_note`.
-- A faculty-rejected flagged row sets `status = 'REJECTED'`, `verified_by`, and a review note.
-  It remains for audit but is not counted as present.
+- `CHECK (method <> 'MANUAL' OR manual_reason_code IS NOT NULL)`.
+- `CHECK (manual_reason_code IS NULL OR method = 'MANUAL')`.
+- `CHECK (manual_reason_note IS NULL OR method = 'MANUAL')`.
+- `CHECK (status <> 'GPS_VERIFIED' OR (method = 'GPS' AND verified_by IS NULL))`.
+- `CHECK (status <> 'FLAGGED_FOR_REVIEW' OR
+  (method = 'GPS' AND attempt_id IS NOT NULL AND verified_by IS NULL))`.
+- `CHECK (status <> 'MANUAL_VERIFIED' OR verified_by IS NOT NULL)`.
+- `CHECK (status <> 'MANUAL_VERIFIED' OR method <> 'MANUAL'
+  OR manual_reason_code IS NOT NULL)`.
+- `CHECK (status <> 'MANUAL_VERIFIED' OR method <> 'GPS' OR review_note IS NOT NULL)`.
+- `CHECK (status <> 'REJECTED' OR (verified_by IS NOT NULL AND review_note IS NOT NULL))`.
+- `CHECK (manual_reason_code IS NULL OR manual_reason_code <> 'OTHER'
+  OR (manual_reason_note IS NOT NULL AND length(trim(manual_reason_note)) > 0))`.
+- `CHECK (review_note IS NULL OR length(trim(review_note)) > 0)`.
 
-### 4.10 `audit_logs`
+Indexes: `attendance(session_id, status)`, `attendance(student_id, recorded_at DESC)`,
+`attendance(status)`.
+
+Row shapes:
+
+| Outcome | `method` | `status` | `attempt_id` | `verified_by` | Notes |
+|---|---|---|---|---|---|
+| GPS accepted | `GPS` | `GPS_VERIFIED` | set | null | Hard checks passed |
+| GPS flagged | `GPS` | `FLAGGED_FOR_REVIEW` | set | null | Faculty must review |
+| Flag approved | `GPS` | `MANUAL_VERIFIED` | set | set | `review_note` required |
+| Flag rejected | `GPS` | `REJECTED` | set | set | `review_note` required; final |
+| Manual entry | `MANUAL` | `MANUAL_VERIFIED` | null | set | Reason code required |
+
+A rejected check-in attempt has no attendance row, so the student may retry while the session
+is open. A reviewed rejection is final for that session.
+
+### 5.10 `audit_logs`
 
 | Column | Type | Constraints / notes |
 |---|---|---|
 | `id` | BIGSERIAL | PK |
-| `actor_id` | UUID | FK `users(id)`, nullable for system events |
-| `action` | VARCHAR(80) | NOT NULL (e.g., `MANUAL_ATTENDANCE_CREATED`) |
-| `entity_type` | VARCHAR(40) | e.g., `attendance`, `session`, `device` |
+| `actor_id` | UUID | Nullable, FK `users(id)` ON DELETE SET NULL |
+| `action` | VARCHAR(80) | NOT NULL |
+| `entity_type` | VARCHAR(40) | NOT NULL |
 | `entity_id` | UUID | Nullable |
-| `details` | JSONB | Structured context; never store passwords/tokens |
+| `request_id` | UUID | Nullable; correlates with an API request |
+| `details` | JSONB | NOT NULL, default `{}`; never passwords or tokens |
 | `ip_address` | INET | Nullable |
 | `user_agent` | TEXT | Nullable |
-| `created_at` | TIMESTAMPTZ | Default now() |
+| `created_at` | TIMESTAMPTZ | NOT NULL, default now() |
 
 Indexes: `(actor_id, created_at DESC)`, `(action, created_at DESC)`,
-`(entity_type, entity_id)`.
+`(entity_type, entity_id)`, `(created_at DESC)`.
 
 Append-only protection: no API update/delete routes, and a database trigger rejects
-`UPDATE`/`DELETE` on `audit_logs` for the application role.
+`UPDATE` and `DELETE` on `audit_logs`. The same trigger policy applies to `attendance_attempts`
+after insertion.
 
-## 5. Duplicate and idempotency rules
+## 6. State machines
 
-1. `attendance_attempts.request_id` is unique. A retry with the same request ID returns the
+### Session
+
+```text
+SCHEDULED --open--> OPEN --close--> CLOSED
+    |                  |
+    +--cancel--> CANCELLED <--cancel--+
+```
+
+- `SCHEDULED → OPEN`: assigned faculty only; `now() <= ends_at`.
+- `SCHEDULED → CANCELLED`: assigned faculty only.
+- `OPEN → CLOSED`: assigned faculty only; allowed after `ends_at`.
+- `OPEN → CANCELLED`: assigned faculty only, only when no attendance rows exist.
+- `CLOSED` and `CANCELLED` are terminal. A session is never reopened.
+
+Student check-in is allowed only when `status = 'OPEN'` and
+`now() BETWEEN starts_at AND ends_at`.
+
+Manual attendance is allowed only when `status = 'OPEN'` and
+`now() <= ends_at + interval '60 minutes'`.
+
+### Attendance
+
+```text
+GPS_VERIFIED          (terminal)
+MANUAL_VERIFIED       (terminal)
+FLAGGED_FOR_REVIEW --approve--> MANUAL_VERIFIED
+FLAGGED_FOR_REVIEW --reject---> REJECTED
+```
+
+`REJECTED` is terminal. A rejected check-in attempt never enters this state machine.
+
+## 7. Duplicate, idempotency and concurrency rules
+
+1. `attendance_attempts.request_id` is unique. A retry with the same ID and payload returns the
    original result.
 2. `attendance(session_id, student_id)` is unique. A student can have only one final record
    for a session.
 3. A rejected attempt does not insert into `attendance`, so the student may try again while
    the session is open.
-4. A flagged attempt inserts a `FLAGGED_FOR_REVIEW` attendance row. Further check-ins return a
-   conflict until faculty review or session close.
-5. The check-in transaction should use `SELECT ... FOR UPDATE` on the session row or a
-   serializable transaction to avoid two concurrent accepted attempts racing past the
-   duplicate check. The unique constraint is the final safety net.
+4. A flagged attempt inserts a `FLAGGED_FOR_REVIEW` row. Further check-ins return `409` until
+   review or session close.
+5. Check-in uses a transaction with `SELECT ... FOR UPDATE` on the session row, then checks
+   for an existing attendance row, inserts the attempt, and inserts attendance if needed.
+6. If two accepted attempts race, the unique constraint is the final safety net. The service
+   catches the integrity error and returns the existing record.
+7. Manual attendance uses the same session lock and returns `409` if any attendance row exists.
+8. Review uses `SELECT ... FOR UPDATE` on the attendance row and only accepts a row whose
+   current status is `FLAGGED_FOR_REVIEW`.
 
-## 6. Geospatial queries
+## 8. Geospatial queries
 
 ### Distance from the session centre
 
@@ -445,68 +633,124 @@ WHERE s.id = :session_id;
 Always pass longitude first to `ST_MakePoint(x, y)`. Reversing latitude and longitude is a
 classic bug that puts the geofence in the ocean.
 
-## 7. Proposed validation thresholds
+The API computes Haversine distance in Python as well, for logging, unit tests without a
+database, and a human-readable response. The PostGIS value is authoritative. If the two values
+differ by more than a small tolerance, fail closed and log the mismatch.
 
-These defaults are configurable in `backend/app/core/config.py` and must be justified by the
-UROP experiments.
+## 9. Validation thresholds and decision matrix
+
+These defaults live in `backend/app/core/config.py` and must be justified by the UROP
+experiments.
 
 | Setting | Default | Meaning |
 |---|---:|---|
-| `GEOFENCE_RADIUS_M` | 30 | Default radius for new sessions; experiment varies 10/20/30/50 |
-| `VERIFIED_ACCURACY_M` | 30 | GPS accuracy required for automatic verification |
+| `GEOFENCE_RADIUS_M` | 30 | Default radius for new geofences |
+| `VERIFIED_ACCURACY_M` | 30 | Accuracy required for automatic verification |
 | `MAX_ACCURACY_M` | 50 | Above this, reject as too imprecise |
 | `VERIFIED_LOCATION_AGE_S` | 60 | Fresher than this for automatic verification |
 | `MAX_LOCATION_AGE_S` | 120 | Older than this, reject as stale |
+| `FUTURE_TOLERANCE_S` | 5 | Clock skew allowed before rejecting a future timestamp |
 | `IMPOSSIBLE_SPEED_MPS` | 55 | Around 200 km/h; flag movement above this |
 | `MAX_ACTIVE_DEVICES` | 2 | Device-binding policy |
+| `MANUAL_GRACE_MINUTES` | 60 | Manual entry allowed after `ends_at` while open |
 | `MANUAL_OVERRIDE_WARN_RATIO` | 0.20 | Warn if manual entries exceed 20% of a session |
 
-### Proposed decision matrix
+### Decision matrix
 
 | Condition | Decision |
 |---|---|
-| Not authenticated, wrong role, not enrolled | Reject HTTP-level with 401/403/404 |
-| Session not open or outside server time window | Reject |
-| Device not bound / revoked | Reject |
-| Duplicate request ID | Return original result |
-| Existing attendance row | 409 Conflict |
-| Accuracy > 50 m | Reject |
-| Location age > 120 s or future timestamp | Reject |
-| Distance > radius + accuracy | Reject (confidently outside) |
-| Distance outside radius but within accuracy uncertainty | Flag |
-| Distance inside radius but `distance + accuracy > radius` | Flag (boundary uncertainty) |
-| Accuracy 30–50 m, otherwise inside | Flag |
-| Android reports fix as mock | Reject (hard signal, but see limitations) |
-| Mock app-op/developer options only | Flag (risk signal, not proof) |
-| Impossible movement vs recent attempt | Flag |
-| All hard checks pass, stable inside, accurate, fresh | GPS_VERIFIED |
+| Not authenticated, wrong role, not enrolled | HTTP `401`/`403`/`404`; no attendance attempt |
+| Session not found | HTTP `404`; no attempt |
+| Device not bound or revoked | HTTP `403`; no attempt |
+| Session not open or outside server time window | Rejected attempt with `SESSION_WINDOW_CLOSED`; HTTP `422` |
+| Duplicate request ID with same payload | Return original result |
+| Duplicate request ID with different payload | HTTP `409` |
+| Existing attendance row | HTTP `409` |
+| Accuracy > 50 m | Reject `POOR_GPS_ACCURACY` |
+| Location age > 120 s | Reject `STALE_LOCATION` |
+| Location timestamp more than 5 s in the future | Reject `FUTURE_LOCATION` |
+| Distance > radius + accuracy | Reject `OUTSIDE_GEOFENCE` |
+| Distance outside radius but within accuracy uncertainty | Flag `BOUNDARY_UNCERTAINTY` |
+| Distance inside radius but `distance + accuracy > radius` | Flag `BOUNDARY_UNCERTAINTY` |
+| Accuracy 30–50 m, otherwise inside | Flag `POOR_GPS_ACCURACY` |
+| Android reports the fix as mock | Reject `MOCK_LOCATION_DETECTED` |
+| Mock app-op enabled | Flag `MOCK_APP_OP_ENABLED` |
+| Developer options enabled | Flag `DEVELOPER_OPTIONS_ENABLED` |
+| Impossible movement vs recent attempt | Flag `IMPOSSIBLE_MOVEMENT` |
+| All hard checks pass, stable inside, accurate, fresh | Accept `GPS_VERIFIED` |
 
-Important: the final policy should be evaluated, not assumed. For example, auto-rejecting a
-mock fix could produce false rejections if a device reports mock incorrectly. The research
-should measure both false accepts and false rejects.
+The mock-fix rejection is a hard rule for the MVP, but it is still client evidence and can be
+bypassed by a modified client. The research must measure both false accepts and false rejects.
 
-## 8. Row-level security (defense-in-depth)
+### Risk score
+
+`risk_score` is an explanatory score, not the decision. Suggested additive weights:
+
+- `BOUNDARY_UNCERTAINTY`: +25
+- `POOR_GPS_ACCURACY`: +20
+- `MOCK_APP_OP_ENABLED`: +25
+- `DEVELOPER_OPTIONS_ENABLED`: +10
+- `IMPOSSIBLE_MOVEMENT`: +30
+- `STALE_LOCATION`: +40
+- `OUTSIDE_GEOFENCE`: +50
+
+Cap at 100. A hard reject also stores `decision = REJECTED` and a non-empty `reasons` array.
+
+## 10. Row-level security and database roles
 
 The web and Android clients never receive a Supabase key. They call FastAPI. Therefore:
 
 - Enable RLS on all tables.
 - Do not create policies for the `anon` or `authenticated` Supabase roles.
-- The backend connects with a dedicated database role. Do not ship the Supabase
-  `service_role` key in any client.
+- The backend connects with a dedicated database role. Do not ship the Supabase `service_role`
+  key in any client.
 - In production, create an `attendx_app` role with only the required table privileges and
-  make FastAPI use it. Migrations can use a separate owner role.
-- Never expose the database directly through PostgREST for this project.
+  make FastAPI use it. Migrations use a separate owner role.
+- Never expose the database through PostgREST for this project.
 
-This makes accidental public access harder, but it does not protect against a compromised
-backend. Server-side authorization remains mandatory.
+RLS is defense-in-depth. It does not protect against a compromised backend. Server-side
+authorization remains mandatory.
 
-## 9. Data retention and privacy
+## 11. Data retention and privacy
 
 - Raw coordinates are collected only on check-in.
-- Raw attempts and location data should be retained only as long as needed for attendance
-  disputes and research. Proposed default: 90 days for raw coordinates, then delete or
-  aggregate. The exact policy must be reviewed before deployment.
+- Raw attempts, coordinates and signals should be retained only as long as needed for
+  attendance disputes and research. Proposed default: 90 days for raw coordinates, then delete
+  or aggregate them.
+- Attendance summary rows are retained for the institution’s academic-record period.
+- Audit logs are retained for at least one year.
 - Research analysis uses anonymised participant IDs, not names, emails or roll numbers.
 - Audit logs contain actor IDs and action metadata, not passwords or tokens.
 - A privacy notice and consent process are required before collecting research data.
 - Do not add background location, contacts, photos or advertising SDKs.
+
+The retention job is deferred. Until it exists, deletion is a documented manual operation.
+
+## 12. Migration order
+
+1. Create extensions and enums.
+2. Create `users`.
+3. Create `devices` and `refresh_tokens`.
+4. Create `geofences`, `classes` and `enrollments`.
+5. Create `sessions`.
+6. Create `attendance_attempts`.
+7. Create `attendance`.
+8. Create `audit_logs`.
+9. Create updated-at and append-only triggers.
+10. Create all indexes and partial unique indexes.
+11. Enable RLS.
+12. Seed the first admin separately; never put a password in a migration.
+
+## 13. Design checklist
+
+- [x] All tables have a primary key.
+- [x] All foreign keys state their delete behaviour.
+- [x] Every enum value is used by an endpoint or a documented state.
+- [x] One final attendance row per student/session.
+- [x] Every attempt is retained.
+- [x] Geofence snapshot is immutable.
+- [x] Duplicate and idempotency rules are explicit.
+- [x] Device binding limits are explicit.
+- [x] Refresh-token rotation and reuse are explicit.
+- [x] Audit logs are append-only.
+- [x] RLS is documented as defense-in-depth, not as the primary authorization layer.

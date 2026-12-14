@@ -61,3 +61,6 @@ desktop.ini
 *.log
 tmp/
 temp/
+
+# Local-only credentials and notes (never committed)
+.local/

@@ -1,6 +1,7 @@
 # AttendX — Architecture and Technology Guide
 
-**Status:** Proposed Phase 0 baseline. Confirm the open decisions before implementation.
+**Status:** Phase 1 design frozen on 14 December 2026. See
+[`06_PHASE1_FREEZE.md`](06_PHASE1_FREEZE.md) for the decision record.
 
 ## 1. Architecture in simple terms
 
@@ -119,8 +120,7 @@ phone can reach the local API through `adb reverse` or a LAN address during deve
 GPS_Attendance/
 ├─ .github/
 │  └─ workflows/
-│     ├─ backend-ci.yml
-│     └─ frontend-ci.yml
+│     └─ ci.yml
 ├─ .gitignore
 ├─ README.md
 ├─ docs/
@@ -128,6 +128,9 @@ GPS_Attendance/
 │  ├─ 01_ARCHITECTURE.md
 │  ├─ 02_DATABASE_DESIGN.md
 │  ├─ 03_API_CONTRACT.md
+│  ├─ 04_SETUP_WINDOWS.md
+│  ├─ 05_SUPABASE_SETUP.md
+│  ├─ 06_PHASE1_FREEZE.md
 │  └─ PROGRESS.md
 ├─ backend/
 │  ├─ app/
@@ -157,6 +160,7 @@ GPS_Attendance/
 │  │  ├─ models/
 │  │  │  ├─ user.py
 │  │  │  ├─ device.py
+│  │  │  ├─ refresh_token.py
 │  │  │  ├─ class_.py
 │  │  │  ├─ enrollment.py
 │  │  │  ├─ geofence.py
@@ -165,6 +169,7 @@ GPS_Attendance/
 │  │  │  └─ audit.py
 │  │  ├─ schemas/
 │  │  ├─ services/
+│  │  │  ├─ auth.py
 │  │  │  ├─ geo.py
 │  │  │  ├─ risk_engine.py
 │  │  │  ├─ attendance.py
@@ -301,13 +306,19 @@ backend. This is acceptable because the FastAPI backend is the source of truth.
 
 The backend issues:
 
-- Short-lived access token (15 minutes) with user ID, role and token version.
-- Rotating refresh token (7 days), stored as a hash in the database and bound to a device.
+- Short-lived access token (15 minutes) with user ID, role and `token_version`.
+- Rotating refresh token (7 days), stored as a SHA-256 hash and bound to a device when the
+  client is the Android app.
+- Refresh-token families with reuse detection: presenting a rotated token revokes the family.
 - Access tokens sent in the `Authorization: Bearer ...` header.
+
+Password changes, role changes and deactivation increment `users.token_version`, which makes
+existing access tokens fail immediately even though JWTs are stateless.
 
 Why: consistent RBAC for API tests, no dependency on a second auth system, and a clear
 security story for the report. The cost: we must implement refresh rotation, revocation,
-password reset and rate limiting ourselves. Those are planned MVP/should-have items.
+password reset and rate limiting ourselves. Those are planned MVP/should-have items. The MVP
+rate limiter is in-process; it is not a distributed limiter.
 
 ### 7.3 PostGIS plus Haversine
 
@@ -334,7 +345,10 @@ tolerance; a mismatch is a bug or a coordinate-order mistake.
 - A rejected attempt does not create an attendance row, so the student may retry while the
   session is open.
 - A flagged attempt creates a `FLAGGED_FOR_REVIEW` attendance row. It is not counted as
-  present until faculty review.
+  present until faculty review. Approval sets `MANUAL_VERIFIED` while preserving the GPS
+  method and attempt. Rejection sets `REJECTED` and is final for that student/session.
+- Manual attendance creates a `MANUAL_VERIFIED` row. It is allowed while the session is
+  `OPEN`, by the assigned faculty, up to 60 minutes after `ends_at`.
 
 ### 7.5 Session geofence snapshot
 
@@ -411,7 +425,8 @@ These limitations are research content, not defects to hide.
 | Android SDK Platform 36 / Build-Tools 36.0.0 | Compile and package the APK | Installed |
 | Android Emulator + AVD | Development and simulated-location testing | Installed; `AttendX_API_36` booted once |
 | Physical Android phone | Real GPS, mock-location and battery testing | Currently unavailable. Emulator is acceptable for development but not for field research claims |
-| Supabase account/project | Managed PostgreSQL + PostGIS | Not created yet |
+| GitHub public repository | Version control, CI and portfolio | Published at `github.com/AbhimanyuGuleria/attendx`; CI passes |
+| Supabase account/project | Managed PostgreSQL + PostGIS | Project not created yet; interactive login pending |
 | Vercel account | Frontend deployment | Connect GitHub later |
 | Render account | Backend deployment | Connect GitHub later |
 | Postman | API testing | Optional; Swagger UI is sufficient initially |
@@ -441,3 +456,19 @@ research. Gradle builds work without Android Studio; VS Code is the editor.
    hardware acceleration is available. No physical Android phone is currently available. The
    emulator can validate UI and simulated-location logic, but real-world GPS and anti-spoofing
    experiments require a physical device.
+
+## 12. Design freeze and next step
+
+The database and API design was reviewed and frozen in
+[`06_PHASE1_FREEZE.md`](06_PHASE1_FREEZE.md). The main resolutions were:
+
+- One canonical session-attendance route.
+- A refresh-token family for reuse detection.
+- A partial unique index that allows only one open session per class.
+- A 60-minute manual-entry grace window while the session is open.
+- A reviewed rejection is final; a rejected check-in attempt is not.
+- Sessions use the class geofence; faculty cannot select an arbitrary geofence.
+
+Phase 2 implements the schema as SQLAlchemy models and Alembic migrations, then authentication,
+RBAC and `/ready`. The migration is verified against the live Supabase database before any
+attendance endpoint is built.

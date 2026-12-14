@@ -8,10 +8,12 @@ can manually verify a student when a phone is unavailable, with a reason and an 
 
 ![AttendX landing page](docs/assets/frontend-home.png)
 
-> **Status:** Phase 0 — foundation verified on 14 December 2026. The FastAPI health API and
-> static Next.js landing page run locally, and the Android SDK/emulator toolchain is ready.
-> Supabase/PostGIS, authentication, attendance workflows, reports and Capacitor packaging are
-> the next phases.
+> **Status:** Phase 1 — database and API design frozen on 14 December 2026. The Phase 0
+> foundation is verified: the FastAPI health API and static Next.js landing page run locally,
+> the Android SDK/emulator toolchain is ready, and CI passes on GitHub. Supabase/PostGIS,
+> authentication, attendance workflows, reports and Capacitor packaging are the next phases.
+>
+> **Repository:** <https://github.com/AbhimanyuGuleria/attendx>
 >
 > **Security note:** GPS and client-side mock-location signals can be spoofed. AttendX is a
 > layered, risk-based attendance system. It does not claim to prove physical presence with
@@ -44,6 +46,7 @@ GPS_Attendance/
 │  ├─ 03_API_CONTRACT.md
 │  ├─ 04_SETUP_WINDOWS.md
 │  ├─ 05_SUPABASE_SETUP.md
+│  ├─ 06_PHASE1_FREEZE.md
 │  ├─ PROGRESS.md
 │  └─ assets/
 ├─ backend/
@@ -132,6 +135,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 | Android SDK | Platform 36, Build-Tools 36.0.0, Platform-Tools 37.0.3 |
 | Android emulator | 37.3.10.0; WHPX acceleration usable |
 | AVD | `AttendX_API_36` installed; second cold boot reached a responsive home screen |
+| GitHub CI | backend `ruff`/`pytest` and frontend `lint`/`build` passed on `main` |
+| Public repository | <https://github.com/AbhimanyuGuleria/attendx> |
 
 The emulator’s first boot showed a system ANR under first-boot optimisation load on this
 8 GB machine. After the data partition was initialised, the second cold boot completed without
@@ -153,12 +158,13 @@ test APK builds on a real device and field research must not be claimed until on
 - [API contract](docs/03_API_CONTRACT.md)
 - [Windows setup guide](docs/04_SETUP_WINDOWS.md)
 - [Supabase/PostGIS setup](docs/05_SUPABASE_SETUP.md)
+- [Phase 1 design freeze](docs/06_PHASE1_FREEZE.md)
 - [Progress record](docs/PROGRESS.md)
 
 ## Roadmap
 
 - [x] Phase 0 — toolchain, documentation and scaffold
-- [ ] Phase 1 — freeze database/API design
+- [x] Phase 1 — freeze database/API design
 - [ ] Phase 2 — schema, migrations, authentication and RBAC
 - [ ] Phase 3 — sessions, geofences and check-in validation
 - [ ] Phase 4 — Capacitor Android app and native location plugin
