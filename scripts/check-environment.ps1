@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Verifies the core tools needed for the backend, web frontend and Android build.
-    Missing Android tools are warnings until the Android Studio setup is complete.
+    Missing Android tools are warnings until the command-line SDK setup is complete.
     Missing core tools are failures.
 
 .EXAMPLE
@@ -49,6 +49,33 @@ if (-not $effectiveAndroidSdkRoot) {
     $effectiveAndroidSdkRoot = $env:ANDROID_SDK_ROOT
 }
 
+$effectiveAvdHome = [Environment]::GetEnvironmentVariable('ANDROID_AVD_HOME', 'User')
+if (-not $effectiveAvdHome) {
+    $effectiveAvdHome = [Environment]::GetEnvironmentVariable('ANDROID_AVD_HOME', 'Machine')
+}
+if (-not $effectiveAvdHome) {
+    $effectiveAvdHome = $env:ANDROID_AVD_HOME
+}
+if (-not $effectiveAvdHome) {
+    $effectiveAvdHome = Join-Path $env:USERPROFILE '.android\avd'
+}
+
+# Make the resolved JDK and SDK visible to this process, even when it was started
+# before those User variables existed. A newly opened terminal inherits them anyway.
+if ($effectiveJavaHome) {
+    $env:JAVA_HOME = $effectiveJavaHome
+}
+$pathPrefix = @()
+if ($effectiveJavaHome) {
+    $pathPrefix += (Join-Path $effectiveJavaHome 'bin')
+}
+if ($effectiveAndroidHome) {
+    $pathPrefix += (Join-Path $effectiveAndroidHome 'platform-tools')
+    $pathPrefix += (Join-Path $effectiveAndroidHome 'emulator')
+    $pathPrefix += (Join-Path $effectiveAndroidHome 'cmdline-tools\latest\bin')
+}
+$env:Path = (@($pathPrefix) + @($env:Path)) -join ';'
+
 $checks = @(
     @{ Name = 'Node.js';       Command = 'node';    Required = $true;  Hint = 'Install Node.js LTS.' },
     @{ Name = 'npm';           Command = 'npm';     Required = $true;  Hint = 'Comes with Node.js.' },
@@ -91,11 +118,15 @@ foreach ($check in $checks) {
         continue
     }
 
+    $versionArgs = @('--version')
     if ($check.Name -in @('Java', 'javac')) {
-        $output = & $commandPath -version 2>&1
-    } else {
-        $output = & $commandPath --version 2>&1
+        $versionArgs = @('-version')
+    } elseif ($check.Name -eq 'adb') {
+        $versionArgs = @('version')
+    } elseif ($check.Name -eq 'emulator') {
+        $versionArgs = @('-version')
     }
+    $output = & $commandPath @versionArgs 2>&1
     $version = Get-FirstLine (($output | Out-String).Trim())
 
     $rows += [PSCustomObject]@{
@@ -114,6 +145,7 @@ $androidSdkRoot = $effectiveAndroidSdkRoot
 
 $javaHomeExists = $javaHome -and (Test-Path (Join-Path $javaHome 'bin\java.exe'))
 $javaHomeLooksWrong = $javaHome -and ($javaHome -match '\\bin\\?$')
+$avdIni = if ($effectiveAvdHome) { Join-Path $effectiveAvdHome 'AttendX_API_36.ini' } else { $null }
 
 $envRows = @(
     [PSCustomObject]@{
@@ -133,6 +165,12 @@ $envRows = @(
         Status = if ($androidSdkRoot -and (Test-Path $androidSdkRoot)) { 'PASS' } else { 'WARN' }
         Value = if ($androidSdkRoot) { $androidSdkRoot } else { 'not set' }
         Action = if (-not ($androidSdkRoot -and (Test-Path $androidSdkRoot))) { 'Set ANDROID_SDK_ROOT to the same SDK path.' } else { '' }
+    },
+    [PSCustomObject]@{
+        Name = 'AVD AttendX_API_36'
+        Status = if ($avdIni -and (Test-Path $avdIni)) { 'PASS' } else { 'WARN' }
+        Value = if ($avdIni) { $avdIni } else { 'not found' }
+        Action = if (-not ($avdIni -and (Test-Path $avdIni))) { 'Create the AVD with scripts/create-avd.ps1.' } else { '' }
     }
 )
 
@@ -147,9 +185,18 @@ Write-Host 'Environment variables' -ForegroundColor Cyan
 $envRows | Format-Table -AutoSize -Wrap
 
 # Optional: list attached Android devices
-if (Get-Command adb -ErrorAction SilentlyContinue) {
+$adbPath = if ($effectiveAndroidHome) { Join-Path $effectiveAndroidHome 'platform-tools\adb.exe' } else { $null }
+if (-not ($adbPath -and (Test-Path $adbPath))) {
+    $adbCommand = Get-Command adb -ErrorAction SilentlyContinue
+    if ($adbCommand) { $adbPath = $adbCommand.Source }
+}
+if ($adbPath) {
     Write-Host 'Attached Android devices' -ForegroundColor Cyan
-    adb devices
+    $adbProcess = Start-Process -FilePath $adbPath -ArgumentList 'devices' -NoNewWindow -PassThru
+    if (-not $adbProcess.WaitForExit(10000)) {
+        try { $adbProcess.Kill() } catch { }
+        Write-Host 'adb did not respond within 10 seconds. Restart it with: adb kill-server; adb start-server' -ForegroundColor Yellow
+    }
 }
 
 Write-Host ''

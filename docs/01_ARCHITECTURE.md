@@ -405,28 +405,35 @@ These limitations are research content, not defects to hide.
 
 ### Still required
 
-| Tool | Purpose | Recommended action |
+| Tool | Purpose | Status |
 |---|---|---|
-| Android Studio | Android SDK, build tools, device deployment | Installation in progress via winget |
-| Android SDK platform/tools | Compile and install the APK | Install through the Android Studio wizard |
+| Android SDK command-line tools | SDK management, APK builds | Installed at `I:\Android\Sdk` |
+| Android SDK Platform 36 / Build-Tools 36.0.0 | Compile and package the APK | Installed |
+| Android Emulator + AVD | Development and simulated-location testing | Installed; `AttendX_API_36` booted once |
 | Physical Android phone | Real GPS, mock-location and battery testing | Currently unavailable. Emulator is acceptable for development but not for field research claims |
-| Supabase account/project | Managed PostgreSQL + PostGIS | Create a free project |
+| Supabase account/project | Managed PostgreSQL + PostGIS | Not created yet |
 | Vercel account | Frontend deployment | Connect GitHub later |
 | Render account | Backend deployment | Connect GitHub later |
-| Postman | API testing | Install later or use the web client |
+| Postman | API testing | Optional; Swagger UI is sufficient initially |
 
 Docker and local PostgreSQL are **not required** for the recommended path. This machine has
-8 GB RAM, so a local Docker/PostGIS stack would be heavy. Hyper-V is detected and WSL2 works,
-so the Android emulator can use hardware acceleration (WHPX/Hyper-V), but 8 GB RAM is still a
-tight budget. Use a lightweight AVD with a low-resolution screen and no unnecessary apps.
-Supabase cloud avoids the database cost.
+7.8 GB RAM, so a local Docker/PostGIS stack would be heavy. Hyper-V is detected and WSL2 works,
+so the Android emulator can use hardware acceleration (WHPX verified), but RAM remains a tight
+budget. The AVD uses a 1080×2340 Pixel 4a profile with 2 GB RAM and two virtual cores.
+
+**Android Studio is optional.** The full IDE installer stalled on this machine and was
+abandoned in favour of Google’s official command-line SDK tools. BlueStacks is not a substitute:
+it is an Android app player, not an SDK, and its virtual GPS is not credible for attendance
+research. Gradle builds work without Android Studio; VS Code is the editor.
 
 ## 11. Environment concerns found
 
 1. `JAVA_HOME` was incorrectly set to `C:\Program Files\Java\jdk-23\bin`. It now points to the
    JDK 21 root, `C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot`.
 2. Java 23 is still installed and is a non-LTS release. It is not the active build JDK.
-3. Android Studio and `adb` were not installed. The Android Studio installation is in progress.
+3. Android Studio is not installed. The Android SDK, `adb`, `sdkmanager`, emulator and a
+   bootable AVD are installed instead. The first boot reported a system ANR under first-boot
+   dex-optimisation load; a lighter AOSP image is the fallback if this recurs.
 4. Docker, `psql` and a local PostgreSQL server are not installed. The plan uses Supabase.
 5. Hardware: Intel i3-1005G1, 7.8 GB RAM. The Windows CIM query reports virtualization as
    disabled, but `systeminfo` reports that a hypervisor is running and WSL2 Ubuntu works, so

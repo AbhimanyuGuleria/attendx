@@ -1,60 +1,61 @@
 # AttendX — Windows Setup Guide (Phase 0)
 
-**Status:** Phase 0, Task 0.1. Commands below were checked against the winget package metadata
-on 14 December 2026. They have not been executed on this machine yet. Run them only after the
-project owner confirms.
+**Status:** Updated 14 December 2026 after the toolchain was installed and verified on this
+machine. Commands marked **verified** were executed here. The Android path uses Google’s
+command-line SDK tools because the Android Studio installer repeatedly stalled; Android Studio
+is optional for building with Gradle.
 
 ## 1. What this task installs
 
 | Tool | Why it is needed |
 |---|---|
-| Eclipse Temurin JDK 21 | Android Gradle builds. Capacitor’s Android toolchain expects a supported LTS JDK; the existing JDK 23 is not the safe choice. |
-| Android Studio | Android SDK manager, platform tools, build tools and APK deployment. |
-| Android SDK Platform-Tools | `adb` for connecting a real phone. |
-| Android SDK Command-line Tools | `sdkmanager` for checking/installing SDK components. |
+| Eclipse Temurin JDK 21 | Android Gradle builds. Verified: 21.0.13.1. |
+| Android SDK Platform-Tools | `adb` for the emulator and a real phone. |
+| Android SDK Command-line Tools | `sdkmanager` and `avdmanager` for SDK/AVD management. |
+| Android SDK Platform 36 | Compile target. Confirmed against the installed SDK. |
+| Android SDK Build-Tools 36.0.0 | APK packaging. |
+| Android Emulator + Google APIs x86_64 image | Development/testing target. |
+| Android Studio | Optional IDE. Not required to build or run AttendX. |
 
-We are **not** installing Docker or a local PostgreSQL server in this task. The recommended
-database path is a cloud Supabase project. The Android emulator will be created after Android
-Studio is installed. This machine has 7.8 GB RAM; Hyper-V/WSL2 is active, so the emulator can
-use hardware acceleration, but it will be memory-tight. A physical Android phone is still
-strongly preferred for the UROP field experiments.
+We are **not** installing Docker or a local PostgreSQL server. The database path is a cloud
+Supabase project with PostGIS. BlueStacks is **not** a build tool and is not used; it is an app
+player, not an Android SDK, and it is unsuitable for meaningful GPS/mock-location testing.
+
+This machine has 7.8 GB RAM and only about 11 GB free on `C:`. The SDK therefore lives on `I:`
+at `I:\Android\Sdk`, and emulator data lives at `I:\Android\avd`. Gradle caches should also stay
+off `C:` when the Android project is created.
+
+> **Hardware limit:** the emulator is suitable for functional development, not for the UROP
+> field evaluation. A physical Android phone is required for genuine indoor/outdoor GPS,
+> drift, battery and mock-location measurements. If no phone is available, results must be
+> labelled as an emulator-based simulation.
 
 ## 2. Before starting
 
-- Use a terminal with internet access.
-- Expect UAC prompts from the Windows installers.
-- Allow roughly 10 GB of free disk space. `I:` currently has more than 200 GB free.
-- Close memory-heavy applications during the Android Studio installation.
-- Do not paste database passwords or API keys into chat or Git.
+- Use PowerShell with internet access.
+- Approve Windows UAC prompts.
+- Keep at least 10 GB free on the drive that stores the SDK.
+- Close memory-heavy applications before booting the emulator.
+- Never paste database passwords, API keys or JWT secrets into chat or Git.
 
-## 3. Install JDK 21
-
-Open **Windows PowerShell** and run:
+## 3. Install JDK 21 (verified)
 
 ```powershell
-winget install --id EclipseAdoptium.Temurin.21.JDK --exact --source winget --accept-package-agreements --accept-source-agreements
+winget install --id EclipseAdoptium.Temurin.21.JDK --exact --source winget `
+  --accept-package-agreements --accept-source-agreements
 ```
 
-Expected result: the installer reports success. Temurin is normally installed under:
+Temurin installed at:
 
 ```text
-C:\Program Files\Eclipse Adoptium\jdk-21.0.13.102-hotspot
+C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot
 ```
 
-The exact build folder can differ. Do not hardcode it; detect it with PowerShell.
+The exact build folder can differ; detect it rather than hardcoding it.
 
-## 4. Configure `JAVA_HOME` correctly
+## 4. Configure `JAVA_HOME` correctly (verified)
 
-The current machine has:
-
-```text
-JAVA_HOME = C:\Program Files\Java\jdk-23\bin
-```
-
-That is wrong: `JAVA_HOME` must point to the JDK root, not its `bin` directory. The current
-`PATH` also contains a malformed `...\jdk-23\bin\bin` entry.
-
-Run this in PowerShell **after** JDK 21 is installed:
+`JAVA_HOME` must point to the JDK root, **not** its `bin` directory.
 
 ```powershell
 $jdk = Get-ChildItem 'C:\Program Files\Eclipse Adoptium' -Directory |
@@ -67,137 +68,199 @@ if (-not $jdk) {
 }
 
 $jdkPath = $jdk.FullName
-
 [Environment]::SetEnvironmentVariable('JAVA_HOME', $jdkPath, 'User')
 
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $entries = $userPath -split ';' | Where-Object { $_ -and $_ -ne "$jdkPath\bin" }
-$newUserPath = (@("$jdkPath\bin") + $entries) -join ';'
-[Environment]::SetEnvironmentVariable('Path', $newUserPath, 'User')
+[Environment]::SetEnvironmentVariable('Path', (@("$jdkPath\bin") + $entries) -join ';', 'User')
 
 $env:JAVA_HOME = $jdkPath
 $env:Path = "$jdkPath\bin;$env:Path"
-
-Write-Host "JAVA_HOME = $env:JAVA_HOME"
 & "$env:JAVA_HOME\bin\java.exe" -version
 ```
 
-Expected output contains:
+Expected:
 
 ```text
-openjdk version "21.0.13" ...
-OpenJDK Runtime Environment Temurin-21.0.13 ...
+openjdk version "21.0.13.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-21.0.13.1 ...
 ```
 
-> **Why the Oracle `javapath` entry may still win:** Windows may resolve `java` from
-> `C:\Program Files\Common Files\Oracle\Java\javapath` before the user PATH. Android Studio and
-> Gradle use `JAVA_HOME`, and `& "$env:JAVA_HOME\bin\java.exe" -version` is the reliable check.
-> Do not delete system Java entries unless you understand what else uses them. We will verify
-> Gradle’s JVM later with `gradlew -version`.
-
-Open a **new** PowerShell window and verify:
+Open a new terminal and verify:
 
 ```powershell
 echo $env:JAVA_HOME
 & "$env:JAVA_HOME\bin\java.exe" -version
 ```
 
-## 5. Install Android Studio
+> If bare `java -version` still shows JDK 23, Windows is resolving Oracle’s `javapath` first.
+> Gradle uses `JAVA_HOME`, so this is harmless for Android builds. Do not delete system Java
+> entries unless you know what else depends on them.
+
+## 5. Install the Android command-line SDK (verified)
+
+### 5.1 Download and unpack
 
 ```powershell
-winget install --id Google.AndroidStudio --exact --source winget --accept-package-agreements --accept-source-agreements
+New-Item -ItemType Directory -Force -Path 'I:\Android\downloads','I:\Android\Sdk' | Out-Null
+
+$zip = 'I:\Android\downloads\commandlinetools-win-13114758_latest.zip'
+curl.exe -L --fail --retry 5 --retry-delay 5 -o $zip `
+  'https://dl.google.com/android/repository/commandlinetools-win-13114758_latest.zip'
+
+$temp = 'I:\Android\cmdline-tools-temp'
+Expand-Archive -Path $zip -DestinationPath $temp -Force
+New-Item -ItemType Directory -Force -Path 'I:\Android\Sdk\cmdline-tools' | Out-Null
+Move-Item (Join-Path $temp 'cmdline-tools') 'I:\Android\Sdk\cmdline-tools\latest'
 ```
 
-This downloads the Android Studio installer (approximately 1.2 GB). Wait for it to finish.
+The final layout must be:
 
-Launch Android Studio from the Start menu, or with:
-
-```powershell
-& 'C:\Program Files\Android\Android Studio\bin\studio64.exe'
+```text
+I:\Android\Sdk\cmdline-tools\latest\bin\sdkmanager.bat
 ```
 
-The installer location can differ; use the Start menu if this path is not present.
+The extra `latest` folder is required. `sdkmanager` warns about inconsistent package locations
+if the tools sit directly under `I:\Android\cmdline-tools`.
 
-### First-launch setup wizard
-
-1. Choose **Standard** installation.
-2. Accept the SDK licence agreements.
-3. Keep the default SDK location unless you have a reason to change it. The usual path is:
-
-   ```text
-   C:\Users\DELL\AppData\Local\Android\Sdk
-   ```
-
-4. Let the wizard download the recommended SDK, platform tools and build tools.
-5. In **More Actions → SDK Manager → SDK Tools**, ensure these are installed:
-   - Android SDK Build-Tools
-   - Android SDK Platform-Tools
-   - Android SDK Command-line Tools (latest)
-   - Android SDK Platform (the latest stable platform offered by the wizard)
-   - Emulator (optional; not required for a physical phone)
-6. Do not create a new project yet. The AttendX project will be created from the command line.
-
-### Version note
-
-The exact Android SDK platform required by Capacitor must be confirmed in Phase 4 against the
-installed Capacitor version’s documentation. Do not guess `compileSdk` or `targetSdk` now.
-Android Studio’s recommended stable SDK is sufficient for the initial setup.
-
-## 6. Configure Android environment variables
-
-PowerShell:
+### 5.2 Set environment variables (verified)
 
 ```powershell
-$sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
-
-if (-not (Test-Path $sdk)) {
-    throw "Android SDK not found at $sdk. Complete the Android Studio setup wizard first."
-}
+$sdk = 'I:\Android\Sdk'
+$avdHome = 'I:\Android\avd'
+$cmdlineBin = Join-Path $sdk 'cmdline-tools\latest\bin'
 
 [Environment]::SetEnvironmentVariable('ANDROID_HOME', $sdk, 'User')
 [Environment]::SetEnvironmentVariable('ANDROID_SDK_ROOT', $sdk, 'User')
+[Environment]::SetEnvironmentVariable('ANDROID_AVD_HOME', $avdHome, 'User')
 
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $entries = $userPath -split ';' | Where-Object {
-    $_ -and $_ -notin @("$sdk\platform-tools", "$sdk\cmdline-tools\latest\bin")
+    $_ -and $_ -notmatch 'Android\\Sdk\\(platform-tools|emulator)|cmdline-tools\\latest\\bin'
 }
-$newUserPath = (@("$sdk\platform-tools", "$sdk\cmdline-tools\latest\bin") + $entries) -join ';'
-[Environment]::SetEnvironmentVariable('Path', $newUserPath, 'User')
+[Environment]::SetEnvironmentVariable(
+    'Path',
+    (@("$sdk\platform-tools", "$sdk\emulator", $cmdlineBin) + $entries) -join ';',
+    'User'
+)
 
 $env:ANDROID_HOME = $sdk
 $env:ANDROID_SDK_ROOT = $sdk
-$env:Path = "$sdk\platform-tools;$sdk\cmdline-tools\latest\bin;$env:Path"
+$env:ANDROID_AVD_HOME = $avdHome
+$env:Path = "$sdk\platform-tools;$sdk\emulator;$cmdlineBin;$env:Path"
 
-Write-Host "ANDROID_HOME = $env:ANDROID_HOME"
+New-Item -ItemType Directory -Force -Path $avdHome | Out-Null
 ```
 
-Open a new PowerShell window and verify:
+### 5.3 Accept licences and install packages (verified)
+
+`sdkmanager` needs `JAVA_HOME`; the current shell may need it refreshed.
 
 ```powershell
-echo $env:ANDROID_HOME
+$env:JAVA_HOME = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
+$sdk = 'I:\Android\Sdk'
+$sdkmanager = 'I:\Android\Sdk\cmdline-tools\latest\bin\sdkmanager.bat'
+
+$yes = (1..100 | ForEach-Object { 'y' }) -join "`n"
+$yes | & $sdkmanager --sdk_root=$sdk --licenses
+
+& $sdkmanager --sdk_root=$sdk `
+  'platform-tools' `
+  'platforms;android-36' `
+  'build-tools;36.0.0' `
+  'emulator' `
+  'system-images;android-36;google_apis;x86_64'
+```
+
+The system image is roughly 1.3 GB compressed and 4.5 GB installed. Keep `I:` free space in
+mind.
+
+### 5.4 Verify the tools (verified)
+
+```powershell
+$sdk = 'I:\Android\Sdk'
+$env:Path = "$sdk\platform-tools;$sdk\emulator;$sdk\cmdline-tools\latest\bin;$env:Path"
+
 adb version
 sdkmanager --version
+emulator -version
+emulator -accel-check
+```
+
+Expected results on this machine:
+
+```text
+Android Debug Bridge version 1.0.41 (37.0.3)
+sdkmanager 19.0
+Android emulator 37.3.10.0
+WHPX(10.0.26200) is installed and usable.
+```
+
+**Android Studio is not required.** If it is installed later, use it only as an editor/AVD GUI;
+the Gradle build uses the same SDK.
+
+## 6. Create and boot the emulator (verified)
+
+The repository includes two scripts:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\create-avd.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\start-emulator.ps1
+```
+
+The scripts create/start an AVD named `AttendX_API_36` in `I:\Android\avd`.
+
+Manual equivalents:
+
+```powershell
+$sdk = 'I:\Android\Sdk'
+$env:ANDROID_AVD_HOME = 'I:\Android\avd'
+& "$sdk\cmdline-tools\latest\bin\avdmanager.bat" create avd `
+  -n AttendX_API_36 `
+  -k 'system-images;android-36;google_apis;x86_64' `
+  -d pixel_4a --force
+
+& "$sdk\emulator\emulator.exe" -avd AttendX_API_36 -no-snapshot -no-audio `
+  -no-boot-anim -gpu host -memory 2048
+```
+
+Check boot state from another terminal:
+
+```powershell
+adb devices
+adb shell getprop sys.boot_completed
 ```
 
 Expected:
 
-- `adb` prints `Android Debug Bridge version ...`
-- `sdkmanager` prints a version such as `...`
-- `$env:ANDROID_HOME` ends with `Android\Sdk`
+```text
+List of devices attached
+emulator-5554    device
+1
+```
 
-If `sdkmanager` is not found, open Android Studio’s SDK Manager and install
-**Android SDK Command-line Tools (latest)**.
+### First-boot warning
 
-## 7. Connect a physical Android phone (recommended)
+The first boot performs dex optimisation and can take several minutes on this CPU. In the
+initial verification, Android reported “Process system isn’t responding” during that load.
+The boot still completed (`sys.boot_completed=1`). If this repeats:
 
-On the phone:
+1. Wait for load to settle, or choose **Wait** in the dialog.
+2. Use a lighter AOSP system image (`system-images;android-36;default;x86_64`) if available.
+3. Keep the emulator at 2048 MB and close other applications.
+
+The emulator’s window can be closed with `adb emu kill`.
+
+## 7. Test on a real Android phone (recommended)
+
+The project owner has no Android phone; a collaborator can test release/debug APKs on a real
+device. On the phone:
 
 1. Open **Settings → About phone**.
 2. Tap **Build number** seven times to enable Developer options.
 3. Open **Settings → System → Developer options**.
 4. Enable **USB debugging**.
-5. Connect the phone by USB.
-6. On the phone, allow the USB debugging authorization prompt.
+5. Connect by USB and accept the RSA authorization prompt.
 
 On the PC:
 
@@ -205,78 +268,64 @@ On the PC:
 adb devices
 ```
 
-Expected:
+Expected: the phone serial followed by `device`. If it shows `unauthorized`, unlock the phone
+and accept the prompt. If it shows `offline`, revoke USB debugging authorisations and reconnect.
 
-```text
-List of devices attached
-XXXXXXXX    device
-```
+For a collaborator without USB access, publish a signed APK as a GitHub Release asset (Phase 4+).
+Do not commit APKs to Git.
 
-If it says `unauthorized`, unlock the phone and accept the RSA fingerprint prompt. If it says
-`offline`, revoke USB debugging authorizations and reconnect.
+## 8. Supabase (manual, later)
 
-> A physical phone is strongly recommended for the UROP work because indoor GPS, mock-location
-> behaviour and battery scenarios cannot be evaluated realistically in an emulator.
-
-## 8. GitHub and Supabase (manual, later)
-
-These are Phase 0 tasks but do not require installing more software:
-
-1. Create a Supabase account and a free project in the region closest to you.
+1. Create a free Supabase project in the nearest region.
 2. Save the database password in a password manager.
-3. Enable PostGIS from the SQL editor:
+3. Enable PostGIS in the `extensions` schema from the SQL editor:
 
    ```sql
-   create extension if not exists postgis;
+   create extension if not exists postgis with schema "extensions";
+   select postgis_version();
    ```
 
-4. Do not share the database password, connection string or service-role key in chat or Git.
-5. Decide whether to push the local Git repository to a new GitHub repository named `attendx`.
-   The local repository already has two commits on `main`.
-
-We will create the dedicated Supabase development database and connection settings in the
-next task, after the toolchain is confirmed.
+4. Send only the project reference and pooler host to the developer. Never send the database
+   password, connection string, `service_role` key or JWT secret.
+5. Follow `docs/05_SUPABASE_SETUP.md` for the session-pooler connection used by FastAPI.
 
 ## 9. Verification checklist
 
-- [ ] JDK 21 installed.
-- [ ] `JAVA_HOME` points to the JDK 21 root, not `bin`.
-- [ ] `& "$env:JAVA_HOME\bin\java.exe" -version` reports 21.
-- [ ] Android Studio installed and launched at least once.
-- [ ] Android SDK, platform tools, build tools and command-line tools installed.
-- [ ] `ANDROID_HOME` and `ANDROID_SDK_ROOT` set.
-- [ ] `adb version` works.
-- [ ] `sdkmanager --version` works.
-- [ ] Physical phone visible in `adb devices` (if available).
-- [ ] Supabase account/project created (or scheduled).
-- [ ] GitHub remote decision made.
+- [x] JDK 21 installed.
+- [x] `JAVA_HOME` points to the JDK 21 root, not `bin`.
+- [x] `& "$env:JAVA_HOME\bin\java.exe" -version` reports 21.
+- [x] Android command-line tools installed under `I:\Android\Sdk`.
+- [x] Platform-Tools, Platform 36, Build-Tools 36.0.0 and Emulator installed.
+- [x] `ANDROID_HOME`, `ANDROID_SDK_ROOT` and `ANDROID_AVD_HOME` set.
+- [x] `adb version` works.
+- [x] `sdkmanager --version` works.
+- [x] Emulator hardware acceleration works (WHPX).
+- [x] `AttendX_API_36` AVD created and booted once.
+- [ ] Supabase project created (user action).
+- [ ] GitHub remote created.
+- [x] Backend and frontend scaffolds verified.
 
 ## 10. Common errors and fixes
 
 | Error | Cause | Fix |
 |---|---|---|
-| `winget` cannot find the package | Stale source metadata | `winget source update`, then retry |
-| Installer exits with UAC error | Standard user without elevation | Approve the UAC prompt or run PowerShell as Administrator |
-| `java -version` still shows 23 | Oracle `javapath` appears earlier in PATH | Use `JAVA_HOME` for Gradle; do not rely on the bare `java` command |
-| `JAVA_HOME` has `\bin` | Incorrect manual configuration | Set it to the JDK root and reopen the terminal |
-| `adb` is not recognized | Platform-Tools missing or PATH not refreshed | Install Platform-Tools; open a new terminal |
-| `sdkmanager` is not recognized | Command-line Tools missing | Install via Android Studio SDK Manager |
-| `adb devices` shows `unauthorized` | Phone has not trusted the PC | Accept the prompt on the phone; revoke/re-authorize if needed |
-| Android Studio is slow or the emulator will not start | 7.8 GB RAM; emulator memory pressure | Use a lightweight AVD; close other apps; increase AVD RAM only if the host has headroom |
-| JDK 21 installer succeeds but Gradle uses 23 | `JAVA_HOME` not refreshed | Reopen the terminal; verify `$env:JAVA_HOME`; set `org.gradle.java.home` if necessary |
+| `sdkmanager` says `JAVA_HOME is invalid` | Stale shell environment or `JAVA_HOME` points to `bin` | Re-read `JAVA_HOME` from the User scope; point it to the JDK root |
+| `sdkmanager` warns about inconsistent package locations | Tools installed outside `Sdk\cmdline-tools\latest` | Move the tools into `I:\Android\Sdk\cmdline-tools\latest` |
+| AVD says “Missing system image” | AVD points at a missing/incorrect `image.sysdir.1` | Recreate with `scripts\create-avd.ps1` or fix the image path |
+| `adb` not recognised | Platform-Tools not on PATH in this shell | Prepend `I:\Android\Sdk\platform-tools` or open a new terminal |
+| Emulator is very slow / system ANR | 7.8 GB RAM, first-boot dex optimisation | Wait, close apps, use a lighter AOSP image |
+| Emulator won’t start | WHPX disabled or another hypervisor conflict | Run `emulator -accel-check`; enable Windows Hypervisor Platform |
+| `adb devices` shows `unauthorized` | Phone has not trusted the PC | Accept the phone prompt; revoke/re-authorize if needed |
+| `winget` download stalls at 0 MB | Winget/Edge CDN issue on this machine | Use the official Google ZIP download shown above |
+| JDK 21 installed but Gradle uses 23 | `JAVA_HOME` not refreshed | Reopen the terminal; verify `$env:JAVA_HOME` |
 
-## 11. What to send after running
+## 11. Health check
 
-Send me the output of these commands (redact usernames if you prefer):
+Run the repository’s repeatable checker:
 
 ```powershell
-echo $env:JAVA_HOME
-& "$env:JAVA_HOME\bin\java.exe" -version
-echo $env:ANDROID_HOME
-adb version
-sdkmanager --version
-adb devices
+powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 ```
 
-Then we will complete Task 0.2 (Supabase project and database connection) and Task 0.3
-(repository scaffold).
+It verifies Node, npm, Python, pip, Git, Java, javac, `adb`, `sdkmanager`, the emulator and the
+AVD, and lists attached Android devices.

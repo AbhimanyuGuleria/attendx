@@ -128,3 +128,103 @@ Phase 0 without writing application code prematurely.
 - [ ] Android toolchain installed
 - [ ] Supabase project created
 - [ ] Backend/frontend scaffold created
+
+---
+
+## Session 1 — 14 December 2026
+
+### Objective
+
+Complete the Phase 0 toolchain, scaffold the FastAPI backend and Next.js frontend, verify them
+end to end, and prepare the repository for GitHub.
+
+### Completed
+
+- Abandoned the Android Studio installer after the winget download stalled at 0 MB.
+- Installed Google’s official Android command-line tools on `I:`:
+  - SDK root: `I:\Android\Sdk`
+  - Platform-Tools 37.0.3, Platform 36, Build-Tools 36.0.0, Emulator 37.3.10.0
+  - System image: `system-images;android-36;google_apis;x86_64`
+- Confirmed WHPX hardware acceleration is usable.
+- Created the `AttendX_API_36` AVD (Pixel 4a profile) in `I:\Android\avd`; first boot reached
+  `sys.boot_completed=1`.
+- Added `scripts/create-avd.ps1` and `scripts/start-emulator.ps1`.
+- Fixed `scripts/check-environment.ps1` to resolve User/Machine environment values, discover
+  Android tools under `ANDROID_HOME`, detect the AVD, and time out an unresponsive `adb`.
+- Scaffolded `backend/` with FastAPI, Pydantic Settings, SQLAlchemy, psycopg, pytest and ruff.
+  - `GET /api/v1/health` returns status, service, version, environment and UTC time.
+  - 3 pytest tests pass; `ruff check .` is clean.
+  - Generated `requirements.lock.txt` for reproducible installs.
+- Scaffolded `frontend/` with Next.js 16.5.1, React 19.3.1, TypeScript, Tailwind CSS 4 and ESLint.
+  - Static export configured (`output: "export"`).
+  - Professional landing page with role overview, verification pipeline and honest security note.
+  - Client-side API status card calls the backend health endpoint.
+  - `npm run lint` and `npm run build` pass; output is in `frontend/out/`.
+- End-to-end smoke test passed: exported frontend on port 3000, FastAPI on port 8000,
+  `API online` rendered, and CORS allowed `http://127.0.0.1:3000`.
+- Captured `docs/assets/frontend-home.png` from a headless Chrome run.
+- Updated README, architecture, API contract and Windows setup guide.
+
+### Decisions
+
+- Android Studio is optional; the command-line SDK is the supported build path on this machine.
+- BlueStacks is not used: it is an app player, not a build tool, and is not credible for GPS
+  research.
+- The Android SDK and AVD live on `I:` because `C:` has about 11 GB free.
+- Emulator testing covers functional development only. Real-device APK testing will be done by
+  a collaborator; field results require a physical Android phone.
+- Supabase Auth remains out of the MVP; FastAPI will issue JWTs.
+
+### Verification results
+
+| Check | Result |
+|---|---|
+| Backend pytest | 3 passed |
+| Backend ruff | clean |
+| API health | `200 OK`, UTC timestamp, development environment |
+| CORS | `Access-Control-Allow-Origin: http://127.0.0.1:3000` |
+| Frontend lint | clean |
+| Next.js build | static export succeeded |
+| Browser smoke test | page rendered and showed `API online` |
+| Environment check | all core and Android tools pass; Docker is optional/warn |
+| AVD boot | `sys.boot_completed=1` |
+
+### Errors encountered and resolved
+
+- Winget Android Studio download stalled at 0 MB. Replaced with the official Google ZIP.
+- The command-line tools initially landed outside the SDK root, producing inconsistent-package
+  warnings. Moved them to `I:\Android\Sdk\cmdline-tools\latest`.
+- The AVD could not find its system image because of the non-default SDK path. Fixed the image
+  path and made `create-avd.ps1` the reproducible path.
+- First emulator boot showed “Process system isn't responding” under dex-optimisation load.
+  Boot completed, but the user interface was slow. The emulator is not yet approved for
+  day-to-day testing; a lighter AOSP image is the fallback.
+- `sdkmanager` initially rejected the stale `JAVA_HOME` in the OpenCode shell. The environment
+  checker now reads the User/Machine scopes and sets `JAVA_HOME` for child tools.
+- The environment checker passed `--version` character by character because a PowerShell
+  `switch` result was a scalar string. Replaced it with an explicit array; verified by rerunning.
+- `adb devices` could hang indefinitely with a wedged server. Added a 10-second process timeout.
+- Starlette 1.10 deprecated `httpx` in `TestClient`; switched the dev dependency to `httpx2`.
+  Tests now pass without warnings.
+
+### Next steps
+
+1. Reboot `AttendX_API_36`, let the system settle, and confirm the emulator is usable. If the
+   ANR recurs, install a lighter AOSP system image.
+2. Create the Supabase project, enable PostGIS in `extensions`, and send only the project ref and
+   pooler host. Store the connection string locally in `backend/.env`.
+3. Create the public GitHub repository and push this repository.
+4. Freeze the database/API design (Phase 1).
+5. Implement schema migrations, authentication and RBAC (Phase 2).
+
+### Completion checklist for Session 1
+
+- [x] Android command-line SDK installed and verified
+- [x] AVD created and booted once
+- [x] Backend scaffold, health endpoint and tests
+- [x] Frontend scaffold, lint and static build
+- [x] End-to-end API/browser smoke test
+- [x] Environment checker fixed and verified
+- [ ] Emulator confirmed comfortable for daily development
+- [ ] Supabase project created
+- [ ] GitHub repository published

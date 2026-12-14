@@ -8,6 +8,27 @@ Base URL: `/api/v1`
 All timestamps use ISO 8601 UTC, for example `2026-12-14T09:15:00Z`. All IDs are UUIDs unless
 stated otherwise. JSON field names use `snake_case` to match Python and the database.
 
+## 0. Health check (implemented)
+
+### `GET /health`
+
+Public liveness check. It does not query the database, so it can succeed before Supabase is
+connected.
+
+Response `200 OK`:
+
+```json
+{
+  "status": "ok",
+  "service": "AttendX API",
+  "version": "0.1.0",
+  "environment": "development",
+  "time": "2026-12-14T12:00:00+00:00"
+}
+```
+
+A database-backed readiness endpoint will be added with the schema and migration work.
+
 ## 1. Authentication
 
 Protected endpoints require:

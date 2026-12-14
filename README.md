@@ -6,71 +6,137 @@ The FastAPI backend validates identity, enrolment, time window, location, GPS ac
 device binding, duplicate submission and risk signals before recording attendance. Faculty
 can manually verify a student when a phone is unavailable, with a reason and an audit trail.
 
-> **Status:** Phase 0 — environment and repository setup. Application code has not been
-> scaffolded yet.
+![AttendX landing page](docs/assets/frontend-home.png)
+
+> **Status:** Phase 0 — foundation verified on 14 December 2026. The FastAPI health API and
+> static Next.js landing page run locally, and the Android SDK/emulator toolchain is ready.
+> Supabase/PostGIS, authentication, attendance workflows, reports and Capacitor packaging are
+> the next phases.
 >
 > **Security note:** GPS and client-side mock-location signals can be spoofed. AttendX is a
 > layered, risk-based attendance system. It does not claim to prove physical presence with
 > certainty. The limitations are part of the UROP evaluation.
 
-## Planned stack
+## Stack
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| Web UI | Next.js + React + TypeScript + Tailwind CSS | Student, faculty and admin interfaces |
-| Android packaging | Capacitor | Reuse the web UI inside a native Android shell |
+| Web UI | Next.js 16 + React 19 + TypeScript + Tailwind CSS 4 | Student, faculty and admin interfaces |
+| Android packaging | Capacitor (planned, Phase 4) | Reuse the web UI inside a native Android shell |
 | Native location | Custom Capacitor Android plugin | High-accuracy fix, accuracy, timestamp and mock-location signals |
-| Backend | Python + FastAPI + Pydantic + SQLAlchemy | REST API, validation engine and business rules |
-| Database | Supabase PostgreSQL + PostGIS | Relational data and geospatial distance checks |
-| Auth | FastAPI-issued JWT + Argon2id + RBAC | Authentication, roles and server-side authorization |
-| Deployment | Vercel, Render and Supabase | Frontend, backend and managed database |
+| Backend | Python 3.13 + FastAPI + Pydantic + SQLAlchemy | REST API, validation engine and business rules |
+| Database | Supabase PostgreSQL + PostGIS (pending) | Relational data and geospatial distance checks |
+| Auth | FastAPI-issued JWT + Argon2id + RBAC (planned) | Authentication, roles and server-side authorization |
+| Deployment | Vercel + Render + Supabase (planned) | Frontend, backend and managed database |
 
-## Repository layout (planned)
+PostGIS `ST_DWithin` will be the authoritative geofence check. A Python Haversine helper is
+planned for explanation and unit tests, not as a second source of truth.
+
+## Repository layout
 
 ```text
 GPS_Attendance/
 ├─ README.md
-├─ .gitignore
 ├─ docs/
 │  ├─ 00_PROJECT_CHARTER.md
 │  ├─ 01_ARCHITECTURE.md
 │  ├─ 02_DATABASE_DESIGN.md
 │  ├─ 03_API_CONTRACT.md
-│  └─ PROGRESS.md
+│  ├─ 04_SETUP_WINDOWS.md
+│  ├─ 05_SUPABASE_SETUP.md
+│  ├─ PROGRESS.md
+│  └─ assets/
 ├─ backend/
 │  ├─ app/
-│  │  ├─ api/
-│  │  ├─ core/
-│  │  ├─ db/
-│  │  ├─ models/
-│  │  ├─ schemas/
-│  │  ├─ services/
+│  │  ├─ api/routes/health.py
+│  │  ├─ core/config.py
 │  │  └─ main.py
-│  ├─ tests/
-│  ├─ alembic/
-│  ├─ alembic.ini
-│  ├─ pyproject.toml
-│  └─ .env.example
+│  ├─ tests/test_health.py
+│  ├─ requirements.txt
+│  ├─ requirements-dev.txt
+│  ├─ requirements.lock.txt
+│  └─ pyproject.toml
 ├─ frontend/
-│  ├─ src/
-│  │  ├─ app/
-│  │  ├─ components/
-│  │  ├─ hooks/
-│  │  └─ lib/
-│  ├─ public/
+│  ├─ src/app/
+│  ├─ src/components/api-status.tsx
+│  ├─ src/lib/config.ts
 │  ├─ next.config.ts
-│  ├─ capacitor.config.ts
-│  ├─ package.json
-│  └─ android/                 # generated in Phase 4
-├─ research/
-│  ├─ protocol/
-│  ├─ consent/
-│  ├─ data/                    # raw participant data stays out of Git
-│  ├─ analysis/
-│  └─ results/
+│  └─ package.json
 ├─ scripts/
-└─ .github/workflows/
+│  ├─ check-environment.ps1
+│  ├─ create-avd.ps1
+│  └─ start-emulator.ps1
+└─ .gitignore
 ```
+
+## Quick start
+
+### 1. Backend
+
+```powershell
+cd I:\GPS_Attendance\backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+- Health: <http://127.0.0.1:8000/api/v1/health>
+- Swagger UI: <http://127.0.0.1:8000/docs>
+
+### 2. Frontend
+
+In a second terminal:
+
+```powershell
+cd I:\GPS_Attendance\frontend
+npm install
+Copy-Item .env.example .env.local
+npm run dev
+```
+
+Open <http://localhost:3000>. The status card calls the backend health endpoint.
+
+### 3. Verify
+
+```powershell
+# Backend
+cd I:\GPS_Attendance\backend
+.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\ruff.exe check .
+
+# Frontend
+cd I:\GPS_Attendance\frontend
+npm run lint
+npm run build        # writes static export to out/
+
+# Toolchain
+cd I:\GPS_Attendance
+powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
+```
+
+## Verified so far
+
+| Check | Result |
+|---|---|
+| Backend tests | 3 passed |
+| Backend lint | `ruff check .` clean |
+| API health | `200 OK` with status, service, version, environment and UTC time |
+| CORS | `Access-Control-Allow-Origin: http://127.0.0.1:3000` |
+| Frontend lint | clean |
+| Frontend build | static export generated successfully |
+| Browser smoke test | landing page rendered; API status showed “API online” |
+| JDK | Temurin 21.0.13.1; `JAVA_HOME` points to the JDK root |
+| Android SDK | Platform 36, Build-Tools 36.0.0, Platform-Tools 37.0.3 |
+| Android emulator | 37.3.10.0; WHPX acceleration usable |
+| AVD | `AttendX_API_36` installed and booted once |
+
+The emulator’s first boot showed a system ANR under first-boot optimisation load on this
+8 GB machine. Functional Android development remains valid; real-world GPS results are not.
+No physical Android phone is available, so a collaborator will test APK builds on a real device
+and field research must not be claimed until one is used.
 
 ## Documentation
 
@@ -82,12 +148,18 @@ GPS_Attendance/
 - [Supabase/PostGIS setup](docs/05_SUPABASE_SETUP.md)
 - [Progress record](docs/PROGRESS.md)
 
-## Environment check
+## Roadmap
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
-```
+- [x] Phase 0 — toolchain, documentation and scaffold
+- [ ] Phase 1 — freeze database/API design
+- [ ] Phase 2 — schema, migrations, authentication and RBAC
+- [ ] Phase 3 — sessions, geofences and check-in validation
+- [ ] Phase 4 — Capacitor Android app and native location plugin
+- [ ] Phase 5 — faculty/admin dashboards and manual attendance
+- [ ] Phase 6 — reports, audit review and administration
+- [ ] Phase 7 — deployment, security hardening and CI
+- [ ] Phase 8 — UROP evaluation with a physical Android device
 
-## Quick start
+## License
 
-Not available yet. The setup sequence is tracked in `docs/PROGRESS.md`.
+No licence has been selected yet. Do not reuse the code until a licence is added.
