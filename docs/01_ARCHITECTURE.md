@@ -397,7 +397,8 @@ These limitations are research content, not defects to hide.
 | Python | 3.13.5 | Installed |
 | pip | 25.1.1 | Installed |
 | Git | 2.54.0 | Installed |
-| Java | 23.0.2 | Installed, but not the preferred Android JDK |
+| JDK 21 (Temurin) | 21.0.13.1 LTS | Installed; `JAVA_HOME` corrected |
+| Java 23 | 23.0.2 | Still present, but not the Android build JDK |
 | VS Code | 1.146.0 | Installed |
 | winget | 1.29.380 | Installed |
 | GitHub Desktop | 3.5.4 | Installed |
@@ -406,10 +407,9 @@ These limitations are research content, not defects to hide.
 
 | Tool | Purpose | Recommended action |
 |---|---|---|
-| JDK 21 | Android Gradle builds; Capacitor compatibility | Install Eclipse Temurin 21 and set `JAVA_HOME` to the JDK root |
-| Android Studio | Android SDK, build tools, device deployment | Install via winget |
-| Android SDK platform/tools | Compile and install the APK | Installed through Android Studio |
-| Physical Android phone | Real GPS, mock-location and battery testing | Use USB debugging; emulator is not sufficient for the research |
+| Android Studio | Android SDK, build tools, device deployment | Installation in progress via winget |
+| Android SDK platform/tools | Compile and install the APK | Install through the Android Studio wizard |
+| Physical Android phone | Real GPS, mock-location and battery testing | Currently unavailable. Emulator is acceptable for development but not for field research claims |
 | Supabase account/project | Managed PostgreSQL + PostGIS | Create a free project |
 | Vercel account | Frontend deployment | Connect GitHub later |
 | Render account | Backend deployment | Connect GitHub later |
@@ -417,15 +417,17 @@ These limitations are research content, not defects to hide.
 
 Docker and local PostgreSQL are **not required** for the recommended path. This machine has
 8 GB RAM and no confirmed hardware virtualization, so a local Docker/PostGIS stack and the
-Android emulator would be slow and fragile. Supabase cloud avoids that cost.
+Android emulator may be slow. Supabase cloud avoids the database cost. The emulator can still
+be used for functional testing; the virtualization status will be checked after Android Studio
+is installed.
 
 ## 11. Environment concerns found
 
-1. `JAVA_HOME` is set to `C:\Program Files\Java\jdk-23\bin`. It should point to the JDK root,
-   not the `bin` directory. This will confuse Gradle.
-2. Java 23 is a non-LTS release. Android Gradle Plugin versions have specific supported JDK
-   ranges. Use JDK 21 for Android.
-3. Android Studio and `adb` are not installed.
+1. `JAVA_HOME` was incorrectly set to `C:\Program Files\Java\jdk-23\bin`. It now points to the
+   JDK 21 root, `C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot`.
+2. Java 23 is still installed and is a non-LTS release. It is not the active build JDK.
+3. Android Studio and `adb` were not installed. The Android Studio installation is in progress.
 4. Docker, `psql` and a local PostgreSQL server are not installed. The plan uses Supabase.
-5. Hardware: Intel i3-1005G1, 7.8 GB RAM, no virtualization flag enabled. Real-device testing
-   is strongly recommended; the emulator may be unusable.
+5. Hardware: Intel i3-1005G1, 7.8 GB RAM, no virtualization flag enabled. No physical Android
+   phone is currently available. The emulator can validate UI and simulated-location logic,
+   but real-world GPS and anti-spoofing experiments require a physical device.

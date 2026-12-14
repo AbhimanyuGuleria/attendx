@@ -265,11 +265,16 @@ The project is complete when:
 9. The repository has a professional README, screenshots, architecture/ER diagrams and setup
    instructions that another developer can follow.
 
-## 12. Open decisions requiring confirmation
+## 12. Decisions confirmed on 14 December 2026
 
-1. Database/auth: Supabase Postgres + FastAPI JWT (recommended), Supabase Auth, or local
-   PostgreSQL?
-2. Android testing: is a physical Android phone available for development and experiments?
-3. Installation: may we install JDK 21 and Android Studio on this machine now?
-4. GitHub: should the local repository be pushed to a new public GitHub repository named
-   `attendx` after setup?
+1. **Database/auth:** Supabase PostgreSQL + PostGIS, with FastAPI-issued JWTs and RBAC.
+2. **Android testing:** no physical Android phone is currently available. Development will use
+   the Android emulator. This is sufficient for UI and simulated-location testing but **not**
+   for valid real-world GPS or anti-spoofing experiments. A physical Android device must be
+   obtained or borrowed before Phase 8 results are described as field data. If no device is
+   available, the UROP evaluation must be labelled as a simulation study, not a real-world
+   deployment study.
+3. **Toolchain:** install JDK 21 and Android Studio. JDK 21 was installed and configured on
+   14 December 2026; Android Studio installation started the same day.
+4. **GitHub:** publish the local repository as a public GitHub repository named `attendx`
+   after the Phase 0 scaffold is verified.

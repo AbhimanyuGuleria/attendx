@@ -36,13 +36,13 @@ Phase 0 without writing application code prematurely.
 | Python | 3.13.5 |
 | pip | 25.1.1 |
 | Git | 2.54.0 |
-| Java | 23.0.2 (JDK 23) |
-| `JAVA_HOME` | `C:\Program Files\Java\jdk-23\bin` — incorrect; should be the JDK root |
+| Java | JDK 23.0.2 still installed; JDK 21.0.13.1 added for Android |
+| `JAVA_HOME` | Corrected to `C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot` |
 | VS Code | 1.146.0 |
 | winget | 1.29.380 |
 | GitHub Desktop | 3.5.4 |
-| Android Studio | Not installed |
-| Android SDK / `adb` | Not installed |
+| Android Studio | Installation in progress |
+| Android SDK / `adb` | Pending Android Studio setup |
 | Docker | Not installed |
 | PostgreSQL / `psql` | Not installed |
 | WSL | Ubuntu 22.04, version 2, stopped |
@@ -83,23 +83,32 @@ Phase 0 without writing application code prematurely.
 - `JAVA_HOME` points to the `bin` directory. This is not yet fixed and must be corrected
   before Android builds.
 
-### Open decisions
+### Decisions confirmed
 
-- Confirm Supabase Postgres + FastAPI JWT, or choose an alternative.
-- Confirm whether a physical Android phone is available.
-- Confirm permission to install JDK 21 and Android Studio.
-- Confirm whether to push to a new public GitHub repository named `attendx`.
+- Supabase PostgreSQL + PostGIS, with FastAPI-issued JWTs and RBAC.
+- No physical Android phone currently. Use the Android emulator for development. A real device
+  is required before Phase 8 results can be presented as field data; otherwise the evaluation
+  must be labelled a simulation study.
+- Install JDK 21 and Android Studio.
+- Publish a public GitHub repository named `attendx` after the Phase 0 scaffold is verified.
+
+### Toolchain progress
+
+- Eclipse Temurin JDK 21.0.13.1 installed.
+- `JAVA_HOME` set to `C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot` (the JDK
+  root, not `bin`).
+- `java -version` and `javac -version` both report 21.0.13.1.
+- Android Studio installation started via winget and continued in the background.
 
 ### Next step
 
-**Task 0.1 — Install and verify the Android build toolchain.**
-
-1. Install Eclipse Temurin JDK 21.
-2. Set `JAVA_HOME` to the JDK 21 root (not `bin`) and update `PATH`.
-3. Install Android Studio.
-4. Open Android Studio once, install the Android SDK and accept licences.
-5. Verify `java -version`, `adb version` and the Android SDK path.
-6. Then create the Supabase project and scaffold the repository.
+1. Wait for the Android Studio installation to finish.
+2. Launch Android Studio, complete the SDK setup wizard and install platform tools and
+   command-line tools.
+3. Verify `adb version`, `sdkmanager --version` and the emulator/virtualization status.
+4. Create the Supabase project and enable PostGIS.
+5. Scaffold the FastAPI backend and Next.js frontend.
+6. Publish the public GitHub repository.
 
 ### Completion checklist for Session 0
 
