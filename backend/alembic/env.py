@@ -84,8 +84,14 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
         connect_args={"connect_timeout": 15},
     )
+    # Use a short-lived separate connection for the extension metadata query. Running it on
+    # the migration connection would open an implicit transaction before Alembic starts
+    # its own, leaving the migration uncommitted when the connection closes.
+    with connectable.connect() as extension_connection:
+        _extension_owned_tables.update(
+            _load_extension_owned_tables(extension_connection)
+        )
     with connectable.connect() as connection:
-        _extension_owned_tables.update(_load_extension_owned_tables(connection))
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
