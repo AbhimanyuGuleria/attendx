@@ -627,4 +627,4 @@ management, bulk enrolment outcomes, roster access and safe enrolment drops.
 - [x] Ruff clean and `alembic check` clean
 - [x] Live Supabase smoke test passed and test data removed
 - [x] README, API contract and Phase 3 classes documentation updated
-- [ ] Classes commit pushed and CI verified
+- [x] Classes commit pushed and CI verified (run `49309820023`)
