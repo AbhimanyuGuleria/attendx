@@ -46,7 +46,7 @@ Phase 0 without writing application code prematurely.
 | Docker | Not installed |
 | PostgreSQL / `psql` | Not installed |
 | WSL | Ubuntu 22.04, version 2, stopped |
-| Hardware virtualization flag | Reported disabled by Windows |
+| Hardware virtualization | Hyper-V detected; WSL2 Ubuntu works. Emulator can use hardware acceleration; 8 GB RAM is the limiting factor. |
 
 ### Files created
 

@@ -200,7 +200,7 @@ These are the recommended defaults. They must be confirmed before Phase 2.
 |---|---|---|
 | Indoor GPS error and drift | False rejections; poor UX | Accuracy thresholds; boundary uncertainty flagging; manual fallback; Experiment 2 |
 | Mock-location bypass | Proxy attendance | Layered signals; server-side plausibility; device binding; document limits; possible Play Integrity later |
-| Hardware limits (8 GB RAM, no enabled virtualization) | Slow Android builds; emulator impractical | Use a real Android device; avoid Docker/emulator; close memory-heavy apps |
+| Hardware limits (8 GB RAM; emulator-only development) | Slow Android builds; weak field-research validity | Use a lightweight AVD; obtain/borrow an Android phone before Phase 8; avoid Docker; close memory-heavy apps |
 | Supabase/network dependency | API unavailable or slow | Connection pooling; retries; health checks; demo-day checklist; optional local Postgres later |
 | JDK/Android toolchain mismatch | Gradle build failures | Install JDK 21; use Android Studio bundled JBR; pin versions |
 | Time manipulation/offline replay | Invalid attendance | Server time window; location age limits; request IDs; nonce/replay design for offline extension |

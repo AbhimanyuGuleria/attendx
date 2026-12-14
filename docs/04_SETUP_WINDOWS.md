@@ -13,10 +13,11 @@ project owner confirms.
 | Android SDK Platform-Tools | `adb` for connecting a real phone. |
 | Android SDK Command-line Tools | `sdkmanager` for checking/installing SDK components. |
 
-We are **not** installing Docker, a local PostgreSQL server or an Android emulator in this
-task. The recommended database path is a cloud Supabase project, and the recommended Android
-test device is a physical phone. This machine has 7.8 GB RAM and the virtualization flag is
-reported as disabled, so an emulator would be slow and may not start.
+We are **not** installing Docker or a local PostgreSQL server in this task. The recommended
+database path is a cloud Supabase project. The Android emulator will be created after Android
+Studio is installed. This machine has 7.8 GB RAM; Hyper-V/WSL2 is active, so the emulator can
+use hardware acceleration, but it will be memory-tight. A physical Android phone is still
+strongly preferred for the UROP field experiments.
 
 ## 2. Before starting
 
@@ -261,7 +262,7 @@ next task, after the toolchain is confirmed.
 | `adb` is not recognized | Platform-Tools missing or PATH not refreshed | Install Platform-Tools; open a new terminal |
 | `sdkmanager` is not recognized | Command-line Tools missing | Install via Android Studio SDK Manager |
 | `adb devices` shows `unauthorized` | Phone has not trusted the PC | Accept the prompt on the phone; revoke/re-authorize if needed |
-| Android Studio is slow or the emulator will not start | 7.8 GB RAM; virtualization disabled | Use a physical phone; close other apps; avoid the emulator |
+| Android Studio is slow or the emulator will not start | 7.8 GB RAM; emulator memory pressure | Use a lightweight AVD; close other apps; increase AVD RAM only if the host has headroom |
 | JDK 21 installer succeeds but Gradle uses 23 | `JAVA_HOME` not refreshed | Reopen the terminal; verify `$env:JAVA_HOME`; set `org.gradle.java.home` if necessary |
 
 ## 11. What to send after running

@@ -416,10 +416,10 @@ These limitations are research content, not defects to hide.
 | Postman | API testing | Install later or use the web client |
 
 Docker and local PostgreSQL are **not required** for the recommended path. This machine has
-8 GB RAM and no confirmed hardware virtualization, so a local Docker/PostGIS stack and the
-Android emulator may be slow. Supabase cloud avoids the database cost. The emulator can still
-be used for functional testing; the virtualization status will be checked after Android Studio
-is installed.
+8 GB RAM, so a local Docker/PostGIS stack would be heavy. Hyper-V is detected and WSL2 works,
+so the Android emulator can use hardware acceleration (WHPX/Hyper-V), but 8 GB RAM is still a
+tight budget. Use a lightweight AVD with a low-resolution screen and no unnecessary apps.
+Supabase cloud avoids the database cost.
 
 ## 11. Environment concerns found
 
@@ -428,6 +428,8 @@ is installed.
 2. Java 23 is still installed and is a non-LTS release. It is not the active build JDK.
 3. Android Studio and `adb` were not installed. The Android Studio installation is in progress.
 4. Docker, `psql` and a local PostgreSQL server are not installed. The plan uses Supabase.
-5. Hardware: Intel i3-1005G1, 7.8 GB RAM, no virtualization flag enabled. No physical Android
-   phone is currently available. The emulator can validate UI and simulated-location logic,
-   but real-world GPS and anti-spoofing experiments require a physical device.
+5. Hardware: Intel i3-1005G1, 7.8 GB RAM. The Windows CIM query reports virtualization as
+   disabled, but `systeminfo` reports that a hypervisor is running and WSL2 Ubuntu works, so
+   hardware acceleration is available. No physical Android phone is currently available. The
+   emulator can validate UI and simulated-location logic, but real-world GPS and anti-spoofing
+   experiments require a physical device.
