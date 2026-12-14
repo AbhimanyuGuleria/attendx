@@ -706,4 +706,4 @@ GPS capture remains an Android-app capability.
 - [x] Ruff clean and `alembic check` clean
 - [x] Live Supabase/PostGIS smoke test passed and operational test data removed
 - [x] README, API contract and Phase 3 sessions documentation updated
-- [ ] Sessions commit pushed and CI verified
+- [x] Sessions commit pushed and CI verified (run `49313451728`)
