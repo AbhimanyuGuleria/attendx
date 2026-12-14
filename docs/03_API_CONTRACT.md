@@ -543,6 +543,22 @@ Active-session response item:
 `my_attendance_status` is one of `GPS_VERIFIED`, `MANUAL_VERIFIED`, `FLAGGED_FOR_REVIEW`,
 `REJECTED` or `null`. It is included for students and omitted or null for faculty.
 
+Implementation addendum (Phase 3, Part 3): session creation is faculty-only for an actively
+assigned class (`409 CLASS_INACTIVE` otherwise) whose geofence is still active
+(`422 GEOFENCE_INVALID`); `geofence_id` remains an extra-field rejection, `title` blanks become
+`null`, naive datetimes are interpreted as UTC, and overlapping non-cancelled sessions for the
+same class return `409 SESSION_OVERLAP` (adjacent windows are allowed). Lifecycle failures use
+`409 SESSION_INVALID_STATE`, `409 SESSION_WINDOW_CLOSED`, `409 SESSION_ALREADY_OPEN` (one open
+session per class) and `409 SESSION_HAS_ATTENDANCE` when cancelling an open session with rows.
+`GET /sessions` is faculty/admin only, paginated by newest `starts_at` first, and treats
+`from_date`/`to_date` as inclusive UTC dates over `starts_at`. `GET /sessions/active` returns a
+page of active items with one shared `server_time`; students see only actively enrolled active
+classes and receive their attendance status, faculty see assigned sessions with a null status,
+and administrators receive `403`. Session detail is available to admins, the assigned faculty
+member and actively enrolled students. The attendance/attempts list endpoints are deferred to
+the check-in and manual-attendance slices. See
+[`10_PHASE3_SESSIONS.md`](10_PHASE3_SESSIONS.md).
+
 ## 6. Attendance
 
 ### `POST /attendance/check-in`

@@ -261,7 +261,9 @@ Residual live check after cleanup: zero classes, zero geofences and zero `phase3
 
 ## 11. Next step
 
-Implement faculty sessions:
+Implemented in [`10_PHASE3_SESSIONS.md`](10_PHASE3_SESSIONS.md): faculty sessions with
+geofence snapshots, overlap rejection, lifecycle transitions and active-session visibility.
+The original plan was:
 
 - Create a session only for an assigned, active class.
 - Copy the class geofence centre and radius into the session snapshot.

@@ -628,3 +628,82 @@ management, bulk enrolment outcomes, roster access and safe enrolment drops.
 - [x] Live Supabase smoke test passed and test data removed
 - [x] README, API contract and Phase 3 classes documentation updated
 - [x] Classes commit pushed and CI verified (run `49309820023`)
+
+## Session 6 — 14 December 2026
+
+### Objective
+
+Continue Phase 3 with faculty sessions in the combined responsive product: the same future
+dashboard interface will run in a browser and inside the Capacitor Android shell, while native
+GPS capture remains an Android-app capability.
+
+### Completed
+
+- Added `app/schemas/sessions.py`, `app/services/sessions.py` and
+  `app/api/routes/sessions.py`; registered `/api/v1/sessions`.
+- Implemented faculty-only session creation for an assigned, active class.
+- Copied the current class geofence centre and radius into each session snapshot.
+- Rejected overlapping non-cancelled sessions for the same class; adjacent windows allowed.
+- Implemented assigned-faculty open, close and cancel with terminal-state protection.
+- Enforced one open session per class in the service and through the existing partial
+  database unique index.
+- Implemented faculty/admin session lists with class, status and inclusive date filters.
+- Implemented student/faculty active-session lists with shared server time and student
+  attendance status lookup.
+- Implemented session detail access for admins, assigned faculty and enrolled students.
+- Deferred session attendance/attempt list endpoints to the check-in slice.
+- Added audit events `SESSION_CREATED`, `SESSION_OPENED`, `SESSION_CLOSED` and
+  `SESSION_CANCELLED`.
+- Added `docs/10_PHASE3_SESSIONS.md`; updated the API contract, README, classes record and
+  this log.
+
+### Verification results
+
+| Check | Result |
+|---|---|
+| `ruff check app tests` | clean |
+| Session tests | 11 passed |
+| Full `pytest` | 63 passed |
+| `alembic check` (live) | no new upgrade operations detected |
+| Live session creation | `201`; PostGIS snapshot coordinates round-tripped |
+| Live open/active lists | Student list empty before open, returned session after open |
+| Live detail and admin list | Enrolled student and admin reads succeeded |
+| Live close | `200`, `CLOSED` with `closed_at` |
+| Cleanup | Zero sessions/classes/geofences; smoke users deactivated, not deleted |
+
+### Errors encountered and resolved
+
+- Ruff reported two over-length lines in the new tests; they were wrapped.
+- The first active-session fixture attempted a second open session for one class. The service
+  correctly returned `409`; future/expired fixtures were moved to other classes.
+- Live cleanup could not delete the temporary faculty user because that user is an audit-log
+  actor and PostgreSQL blocks the `SET NULL` update on the append-only table. The session,
+  class, geofence and enrolment were deleted and the smoke users deactivated instead.
+
+### Decisions recorded
+
+- One combined responsive frontend will serve browser and Android-shell deployments.
+- Faculty create sessions only for their assigned classes.
+- Session location is the class geofence snapshot, never a per-session override.
+- One session per class may be open at a time.
+- Students see active sessions only inside the open session window.
+
+### Next steps
+
+1. Implement device-bound student GPS check-in and idempotency.
+2. Add the PostGIS distance and risk decision engine.
+3. Store append-only attempts and final attendance outcomes.
+4. Add session attendance/attempt listing for faculty review.
+5. Add manual attendance and faculty review rules.
+
+### Completion checklist for Session 6
+
+- [x] Session creation with geofence snapshot implemented
+- [x] Overlap and one-open-per-class rules implemented
+- [x] Open/close/cancel lifecycle implemented
+- [x] Role-scoped list, active list and detail access implemented
+- [x] 11 session tests added; 63 total passing
+- [x] Ruff clean and `alembic check` clean
+- [x] Live Supabase/PostGIS smoke test passed and operational test data removed
+- [x] README, API contract and Phase 3 sessions documentation updated
+- [ ] Sessions commit pushed and CI verified
