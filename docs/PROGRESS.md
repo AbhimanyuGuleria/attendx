@@ -100,7 +100,11 @@ Phase 0 without writing application code prematurely.
 - `JAVA_HOME` set to `C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot` (the JDK
   root, not `bin`).
 - `java -version` and `javac -version` both report 21.0.13.1.
+- `scripts/check-environment.ps1` added and verified: Node, npm, Python, pip, Git, Java 21 and
+  javac 21 pass. Android SDK, `adb`, `sdkmanager` and the emulator are pending the Android
+  Studio setup.
 - Android Studio installation started via winget and continued in the background.
+- `docs/05_SUPABASE_SETUP.md` added with verified Supabase connection and PostGIS guidance.
 
 ### Next step
 
