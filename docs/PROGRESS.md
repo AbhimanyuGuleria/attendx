@@ -58,6 +58,7 @@ Phase 0 without writing application code prematurely.
 - `docs/01_ARCHITECTURE.md`
 - `docs/02_DATABASE_DESIGN.md`
 - `docs/03_API_CONTRACT.md`
+- `docs/04_SETUP_WINDOWS.md`
 - `docs/PROGRESS.md`
 
 ### Decisions made

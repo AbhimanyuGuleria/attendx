@@ -78,6 +78,7 @@ GPS_Attendance/
 - [Architecture and key decisions](docs/01_ARCHITECTURE.md)
 - [Database design](docs/02_DATABASE_DESIGN.md)
 - [API contract](docs/03_API_CONTRACT.md)
+- [Windows setup guide](docs/04_SETUP_WINDOWS.md)
 - [Progress record](docs/PROGRESS.md)
 
 ## Quick start
