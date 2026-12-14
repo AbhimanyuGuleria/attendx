@@ -202,7 +202,7 @@ $env:DATABASE_URL = (Get-Content .env | Where-Object { $_ -match '^DATABASE_URL=
 ```
 
 Do not paste the connection string into a terminal that records history on a shared machine.
-The Phase 2 application will load `.env` through Pydantic Settings.
+The application loads `.env` through Pydantic Settings.
 
 And from SQL:
 

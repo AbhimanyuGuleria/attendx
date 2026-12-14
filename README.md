@@ -163,7 +163,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 | Android SDK | Platform 36, Build-Tools 36.0.0, Platform-Tools 37.0.3 |
 | Android emulator | 37.3.10.0; WHPX acceleration usable |
 | AVD | `AttendX_API_36` installed; second cold boot reached a responsive home screen |
-| GitHub CI | backend `ruff`/`pytest` and frontend `lint`/`build` passed on the Phase 0/1 commits |
+| GitHub CI | backend `ruff`/`pytest`, frontend `lint`/`build` and PostGIS migration drift check passed (run [`49301237767`](https://github.com/AbhimanyuGuleria/attendx/actions/runs/49301237767)) |
 | Public repository | <https://github.com/AbhimanyuGuleria/attendx> |
 
 The emulator’s first boot showed a system ANR under first-boot optimisation load on this

@@ -404,6 +404,7 @@ limitations honestly.
 | Live refresh rotation | `200`, token changed |
 | Live RBAC rejection | `403 AUTH_FORBIDDEN` |
 | Live admin user search | `200`, demo student returned |
+| GitHub Actions (run `49301237767`) | backend, frontend and migration jobs passed |
 
 ### Errors encountered and resolved
 
@@ -425,6 +426,14 @@ limitations honestly.
   directory. The directory is at the repository root, not under `backend/`.
 - A background Uvicorn process was stopped by a short command timeout during the smoke test.
   It was restarted with a longer timeout; no application defect was involved.
+- The first CI migration job failed because the `postgis/postgis` service image installs the
+  TIGER geocoder tables in `public`; `alembic check` treated them as removed application tables.
+  The drift check now ignores reflected tables that are not in the SQLAlchemy metadata while
+  still checking application tables, columns, types, indexes and constraints.
+- An intermediate fix queried extension metadata on the migration connection, which opened an
+  implicit transaction before Alembic started its own. The upgrade was then rolled back and
+  `alembic check` reported the database as out of date. The final implementation avoids that
+  query and leaves the migration transaction untouched.
 
 ### Security decisions recorded
 
@@ -457,5 +466,5 @@ limitations honestly.
 - [x] 32 automated tests and ruff clean
 - [x] Live API smoke test passed
 - [x] README and Phase 2 documentation updated
-- [ ] Phase 2 commit pushed and CI verified
+- [x] Phase 2 commits pushed and CI verified (run `49301237767`)
 - [ ] GitHub collaborator invited for APK testing

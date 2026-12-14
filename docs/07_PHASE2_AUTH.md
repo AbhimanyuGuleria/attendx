@@ -226,7 +226,8 @@ production data exists.
 GitHub Actions runs three jobs: backend `ruff`/`pytest`, frontend `lint`/static build, and a
 migration job against a disposable PostGIS container that applies `0001_initial` and runs
 `alembic check`. The migration container is independent of Supabase, so schema drift is caught
-before deployment.
+before deployment. Run [`49301237767`](https://github.com/AbhimanyuGuleria/attendx/actions/runs/49301237767)
+passed all three jobs.
 
 ### 7.2 Manual migration and seed commands
 

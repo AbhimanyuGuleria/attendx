@@ -281,5 +281,6 @@ The project is complete when:
    <https://github.com/AbhimanyuGuleria/attendx>. The Phase 0 scaffold was verified locally on
    14 December 2026, pushed to `main`, and the GitHub Actions workflow passed.
 5. **Design freeze:** the database and API design were frozen on 14 December 2026 in
-   [`06_PHASE1_FREEZE.md`](06_PHASE1_FREEZE.md). Phase 2 implements SQLAlchemy models, Alembic
-   migrations, JWT authentication and RBAC against that contract.
+   [`06_PHASE1_FREEZE.md`](06_PHASE1_FREEZE.md). Phase 2 implemented the SQLAlchemy models,
+   Alembic migration, JWT authentication and RBAC against that contract, then verified them
+   against the live Supabase project; see [`07_PHASE2_AUTH.md`](07_PHASE2_AUTH.md).
