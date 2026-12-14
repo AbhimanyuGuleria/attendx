@@ -331,3 +331,131 @@ Phase 2 implementation.
 - [ ] Supabase project created
 - [ ] Phase 2 schema and authentication implemented
 - [ ] Collaborator added as a repository contributor
+
+> Follow-up, Session 3: the Supabase project was created and Phase 2 was implemented. The
+> collaborator invitation is still pending because the collaborator’s GitHub username has not
+> been supplied.
+
+---
+
+## Session 3 — 14 December 2026
+
+### Objective
+
+Finish Phase 2: create the live Supabase database, apply the schema, implement authentication
+and RBAC, verify everything against both SQLite tests and the live database, and document the
+limitations honestly.
+
+### Completed
+
+- Created the Supabase organisation `AttendX` and project `attendx` in Mumbai (`ap-south-1`).
+  - Project reference: `nfalfzyodfausomrfcwo`.
+  - Enabled PostGIS 3.3 and `pgcrypto` in the `extensions` schema.
+  - Verified the session-pooler connection over TLS with `psycopg` 3.3.10.
+- Added runtime dependencies and pinned them: Alembic, Argon2id, PyJWT, email-validator,
+  GeoAlchemy2 and SQLAlchemy 2.1.
+- Implemented all ten SQLAlchemy models with native PostgreSQL enums and geography columns.
+- Wrote and applied `alembic/versions/0001_initial.py`.
+  - 10 tables, 7 enums, foreign keys, checks, unique constraints and partial indexes.
+  - `updated_at` triggers.
+  - Append-only triggers on `attendance_attempts` and `audit_logs`.
+  - RLS enabled on every application table with no client policies.
+- Implemented `security.py`:
+  - Argon2id password hashing and policy.
+  - JWT access tokens with `sub`, `role`, `ver`, `iat`, `exp`, `jti`, `iss`, `aud` and optional
+    `dev`.
+  - Refresh-token hashing, installation-ID hashing and canonical payload hashing.
+  - Temporary-password generation.
+- Implemented refresh-token families, rotation, reuse detection and family revocation.
+- Implemented device-bound login with a two-device limit and cross-account installation locking.
+- Implemented registration, login, refresh, logout, `/auth/me` and change-password.
+- Implemented admin user management, device management and audit logging.
+- Implemented RBAC dependencies and the last-active-admin guard.
+- Implemented `/ready` with a fail-closed database/PostGIS check.
+- Added a request-ID/logging middleware, uniform error envelope and exception handlers.
+- Added the seed-admin CLI and created the live development administrator
+  `admin@attendx.dev`.
+- Added 32 tests covering registration, login, devices, refresh rotation/reuse, logout, password
+  change, RBAC, admin user management, last-admin protection and readiness.
+- Performed a live smoke test against Supabase:
+  - Admin login returned `200` with role `ADMIN`.
+  - Student registration returned `201`.
+  - `/auth/me` returned the registered profile.
+  - Refresh rotation returned a new refresh token.
+  - A student calling `GET /users` received `403 AUTH_FORBIDDEN`.
+  - Admin search found the demo student.
+- Regenerated `requirements.lock.txt` so CI installs the Phase 2 dependencies.
+- Updated README, API contract, Supabase setup guide, Phase 1 addenda and added
+  `docs/07_PHASE2_AUTH.md`.
+
+### Verification results
+
+| Check | Result |
+|---|---|
+| `ruff check app tests` | clean |
+| `pytest` | 32 passed |
+| `alembic check` (live) | no new upgrade operations detected |
+| Alembic current (live) | `0001_initial (head)` |
+| Live schema | all tables, enums, indexes, triggers and RLS present |
+| Live `/health` | `200`, development environment |
+| Live `/ready` | `200`, PostgreSQL `ok`, PostGIS `3.3` |
+| Live admin login | `200`, no device binding |
+| Live student registration | `201` |
+| Live refresh rotation | `200`, token changed |
+| Live RBAC rejection | `403 AUTH_FORBIDDEN` |
+| Live admin user search | `200`, demo student returned |
+
+### Errors encountered and resolved
+
+- `email-validator` rejected the test domain `attendx.test` because `.test` is a special-use
+  reserved TLD. Tests now use `attendx.edu`.
+- Refresh rotation returned `500` on SQLite because SQLite returns naive datetimes while the
+  service compared them with an aware UTC timestamp. Added `as_aware_utc()` and normalised
+  `expires_at` before comparison.
+- Pytest initially saw three users in a pagination assertion because the admin fixture is also a
+  user. Corrected the expected total to three.
+- The device-limit test originally reused the stored hash as if it were the raw installation ID.
+  Rewrote the test to reuse the original raw UUID and assert `is_new = false`.
+- An inactive-user token check first expected `403`; deactivation increments `token_version`, so
+  the token is rejected earlier as `401 AUTH_TOKEN_INVALID`. The test now asserts the actual,
+  correct security behaviour.
+- FastAPI’s `Depends()` defaults triggered Ruff `B008`. Added a narrow per-file ignore for
+  `app/api/**/*.py`.
+- The first live smoke test used the wrong relative path for the git-ignored `.local` secrets
+  directory. The directory is at the repository root, not under `backend/`.
+- A background Uvicorn process was stopped by a short command timeout during the smoke test.
+  It was restarted with a longer timeout; no application defect was involved.
+
+### Security decisions recorded
+
+- A revoked installation remains attached to its original account; another account receives
+  `409 DEVICE_ALREADY_BOUND`.
+- The last active administrator cannot be deactivated or demoted.
+- The refresh rate limit is keyed by IP because the user is unknown before token lookup.
+- Admin-issued temporary passwords are not yet subject to forced rotation on next login. This is
+  documented rather than overstated.
+- Access tokens remain valid for up to 15 minutes after logout. Password change, role change and
+  deactivation revoke them immediately via `token_version`.
+
+### Next steps
+
+1. Implement geofences, classes, enrolments and the PostGIS distance check.
+2. Implement faculty session lifecycle and the check-in decision engine.
+3. Add attendance attempts, final attendance rows, duplicate handling and audit events.
+4. Add faculty manual attendance and review.
+5. Then build the Capacitor Android app and native location plugin.
+
+### Completion checklist for Session 3
+
+- [x] Supabase project created in Mumbai
+- [x] PostGIS and pgcrypto enabled in `extensions`
+- [x] Initial migration applied and verified live
+- [x] Seed administrator created
+- [x] Authentication, refresh rotation and reuse detection
+- [x] RBAC and admin user/device management
+- [x] `/ready` implemented and verified
+- [x] 32 automated tests and ruff clean
+- [x] Live API smoke test passed
+- [x] README and Phase 2 documentation updated
+- [ ] Phase 2 commit pushed and CI verified
+- [ ] GitHub collaborator invited for APK testing

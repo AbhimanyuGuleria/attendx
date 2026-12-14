@@ -426,7 +426,7 @@ These limitations are research content, not defects to hide.
 | Android Emulator + AVD | Development and simulated-location testing | Installed; `AttendX_API_36` booted once |
 | Physical Android phone | Real GPS, mock-location and battery testing | Currently unavailable. Emulator is acceptable for development but not for field research claims |
 | GitHub public repository | Version control, CI and portfolio | Published at `github.com/AbhimanyuGuleria/attendx`; CI passes |
-| Supabase account/project | Managed PostgreSQL + PostGIS | Project not created yet; interactive login pending |
+| Supabase account/project | Managed PostgreSQL + PostGIS | Created in Mumbai (`ap-south-1`); PostGIS 3.3 and `pgcrypto` in `extensions`; migration `0001_initial` applied; RLS enabled on all tables |
 | Vercel account | Frontend deployment | Connect GitHub later |
 | Render account | Backend deployment | Connect GitHub later |
 | Postman | API testing | Optional; Swagger UI is sufficient initially |
@@ -469,6 +469,8 @@ The database and API design was reviewed and frozen in
 - A reviewed rejection is final; a rejected check-in attempt is not.
 - Sessions use the class geofence; faculty cannot select an arbitrary geofence.
 
-Phase 2 implements the schema as SQLAlchemy models and Alembic migrations, then authentication,
-RBAC and `/ready`. The migration is verified against the live Supabase database before any
-attendance endpoint is built.
+Phase 2 implemented the schema as SQLAlchemy models and an Alembic migration, then
+authentication, RBAC and `/ready`. The migration was verified against the live Supabase
+database, and the auth/RBAC API passed automated and live smoke tests. The implementation
+record, limitations and verification results are in
+[`07_PHASE2_AUTH.md`](07_PHASE2_AUTH.md). Phase 3 builds attendance on this foundation.

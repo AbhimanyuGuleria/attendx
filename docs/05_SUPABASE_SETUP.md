@@ -1,8 +1,25 @@
 # AttendX — Supabase PostgreSQL + PostGIS Setup
 
-**Status:** Phase 1/2 setup guide. Based on Supabase’s official documentation checked on
-14 December 2026. The selected region is Mumbai (`ap-south-1`). The database design is frozen
-in [`06_PHASE1_FREEZE.md`](06_PHASE1_FREEZE.md).
+**Status:** Completed for development — 14 December 2026. The project is live in Mumbai
+(`ap-south-1`), PostGIS 3.3 and `pgcrypto` are installed in `extensions`, and migration
+`0001_initial` is applied. The database design is frozen in
+[`06_PHASE1_FREEZE.md`](06_PHASE1_FREEZE.md).
+
+Registered project record (not secret):
+
+| Item | Value |
+|---|---|
+| Project name | `attendx` |
+| Project reference | `nfalfzyodfausomrfcwo` |
+| Region | `ap-south-1` (Mumbai) |
+| Pooler host | `aws-0-ap-south-1.pooler.supabase.com` |
+| Session-pooler port | `5432` |
+| Database | `postgres` |
+| PostGIS | `3.3` in `extensions` |
+| Migration head | `0001_initial` |
+
+The database password, full connection string, JWT secret and access token are not recorded
+here.
 
 Official references:
 
@@ -120,8 +137,8 @@ postgres
 
 Use TLS. `sslmode=require` encrypts the connection but does not verify the server certificate.
 For stronger verification, download the database root certificate from **Database settings**
-and use `sslmode=verify-full` with `sslrootcert`. The exact `psycopg`/SQLAlchemy URL
-parameters will be tested in Phase 2 before being committed to `.env.example`.
+and use `sslmode=verify-full` with `sslrootcert`. The `sslmode=require` session-pooler
+connection was verified with `psycopg` 3.3.10 in Phase 2.
 
 Do not use `sslmode=disable`.
 
@@ -138,13 +155,28 @@ API_V1_PREFIX=/api/v1
 # The project uses the synchronous psycopg 3 driver via SQLAlchemy.
 DATABASE_URL=postgresql+psycopg://postgres.PROJECT_REF:PASSWORD@POOLER_HOST:5432/postgres?sslmode=require
 
-# Generate with: python -c "import secrets; print(secrets.token_urlsafe(64))"
+# Generate with: python -c "import secrets; print(secrets.token_urlsafe(48))"
 JWT_SECRET_KEY=replace-me
 JWT_ALGORITHM=HS256
 ACCESS_TOKEN_MINUTES=15
 REFRESH_TOKEN_DAYS=7
+PASSWORD_MIN_LENGTH=12
+PASSWORD_MAX_LENGTH=128
+MAX_ACTIVE_DEVICES=2
+
+RATE_LIMIT_ENABLED=true
+LOGIN_RATE_LIMIT_PER_MINUTE=10
+REGISTER_RATE_LIMIT_PER_HOUR=5
+REFRESH_RATE_LIMIT_PER_MINUTE=30
+CHANGE_PASSWORD_RATE_LIMIT_PER_HOUR=5
+LOG_REQUESTS=true
 
 CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost,capacitor://localhost
+
+# Used only by `python -m app.cli.seed_admin`.
+SEED_ADMIN_EMAIL=admin@example.edu
+SEED_ADMIN_PASSWORD=replace-with-a-policy-compliant-password
+SEED_ADMIN_NAME=AttendX Administrator
 ```
 
 Notes:
@@ -181,15 +213,49 @@ select postgis_version();
 
 Expected: the database name, the connection role and a recent timestamp.
 
+## 6a. Apply the schema and seed the first admin
+
+Alembic reads `DATABASE_URL` through Pydantic Settings, so run these commands from `backend/`
+with the virtual environment active:
+
+```powershell
+cd I:\GPS_Attendance\backend
+.\.venv\Scripts\Activate.ps1
+alembic upgrade head
+alembic current
+python -m app.cli.seed_admin
+```
+
+Expected:
+
+```text
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, initial schema
+0001_initial (head)
+Created admin: <uuid> admin@example.edu
+```
+
+Then start the API and check readiness:
+
+```powershell
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/ready
+```
+
+Expected: `status = ready`, `database = ok`, `postgis = 3.3`.
+
+Do not run `seed_admin` repeatedly with different values. It refuses to overwrite an existing
+email and never prints the password. Remove `SEED_ADMIN_PASSWORD` from `.env` after the first
+successful seed.
+
 ## 7. Row-level security and access policy
 
 Because FastAPI is the only database client:
 
-- Enable RLS on application tables as defense-in-depth.
-- Do not create public `anon`/`authenticated` policies.
-- Do not expose the tables through Supabase’s Data API.
-- Use a dedicated application role in production if practical; migrations use a separate
-  owner role.
+- RLS is enabled on all ten application tables.
+- No public `anon`/`authenticated` policies exist.
+- The tables should not be exposed through Supabase’s Data API.
+- The current development backend uses the Supabase `postgres` pooler role, which bypasses RLS.
+  A dedicated least-privilege application role is a Phase 7 hardening item.
 - The backend still performs all authorization checks. RLS is not a replacement for RBAC.
 
 ## 8. Free-tier cautions

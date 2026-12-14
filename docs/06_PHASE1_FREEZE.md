@@ -134,5 +134,19 @@ These are explicitly out of the MVP. They must not be implied as implemented.
 - [x] Duplicate API route removed
 - [x] Report denominator frozen
 - [x] Deferred scope listed
-- [ ] Supabase project created (owner action pending)
-- [ ] Migration verified against the live database (Phase 2)
+- [x] Supabase project created (owner action completed)
+- [x] Migration verified against the live database (Phase 2)
+
+## 9. Phase 2 implementation addenda — 14 December 2026
+
+These are additive clarifications made while implementing the frozen design. They do not
+change any request or response shape.
+
+| Topic | Addendum | Reason |
+|---|---|---|
+| Access-token claims | Device-bound access tokens include an optional `dev` claim containing the device UUID | Check-in must prove that the token belongs to the installation that bound it |
+| Refresh rate limit | Keyed by client IP rather than user ID | The user is unknown until the token is looked up, and hashing arbitrary tokens would create an unbounded key space |
+| Revoked installations | An installation hash stays attached to its original account after revocation; another account receives `409 DEVICE_ALREADY_BOUND` | Prevents a lost, stolen or shared phone from silently moving to a new identity |
+| Last admin | The last active administrator cannot be deactivated or lose the admin role | Avoids locking every administrator out |
+| Temporary passwords | Reset returns a temporary password once; forced rotation on next login is deferred | Honest MVP scope; the response and audit trail still revoke every existing session |
+| Audit context | Admin user/device mutations record request ID, IP and user agent where available | Makes administrative changes traceable |

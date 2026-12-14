@@ -279,20 +279,38 @@ and accept the prompt. If it shows `offline`, revoke USB debugging authorisation
 For a collaborator without USB access, publish a signed APK as a GitHub Release asset (Phase 4+).
 Do not commit APKs to Git.
 
-## 8. Supabase (manual, later)
+## 8. Supabase and database migrations
+
+The development project is already created. To reproduce the setup elsewhere:
 
 1. Create a free Supabase project in the nearest region.
 2. Save the database password in a password manager.
-3. Enable PostGIS in the `extensions` schema from the SQL editor:
+3. Enable PostGIS and pgcrypto in the `extensions` schema from the SQL editor:
 
    ```sql
    create extension if not exists postgis with schema "extensions";
+   create extension if not exists pgcrypto with schema "extensions";
    select postgis_version();
    ```
 
 4. Send only the project reference and pooler host to the developer. Never send the database
    password, connection string, `service_role` key or JWT secret.
 5. Follow `docs/05_SUPABASE_SETUP.md` for the session-pooler connection used by FastAPI.
+
+After `backend/.env` is configured:
+
+```powershell
+cd I:\GPS_Attendance\backend
+.\.venv\Scripts\Activate.ps1
+alembic upgrade head
+alembic check
+python -m app.cli.seed_admin
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+`alembic check` must print `No new upgrade operations detected.` The migration also creates the
+`extensions` schema and enables PostGIS/pgcrypto when they are missing, so it can run against a
+fresh PostGIS container in CI.
 
 ## 9. Verification checklist
 
@@ -306,9 +324,10 @@ Do not commit APKs to Git.
 - [x] `sdkmanager --version` works.
 - [x] Emulator hardware acceleration works (WHPX).
 - [x] `AttendX_API_36` AVD created and booted once.
-- [ ] Supabase project created (user action).
-- [ ] GitHub remote created.
+- [x] Supabase project created and PostGIS enabled.
+- [x] GitHub remote created.
 - [x] Backend and frontend scaffolds verified.
+- [x] Database migration applied and `alembic check` clean.
 
 ## 10. Common errors and fixes
 
@@ -323,6 +342,8 @@ Do not commit APKs to Git.
 | `adb devices` shows `unauthorized` | Phone has not trusted the PC | Accept the phone prompt; revoke/re-authorize if needed |
 | `winget` download stalls at 0 MB | Winget/Edge CDN issue on this machine | Use the official Google ZIP download shown above |
 | JDK 21 installed but Gradle uses 23 | `JAVA_HOME` not refreshed | Reopen the terminal; verify `$env:JAVA_HOME` |
+| `alembic` says `DATABASE_URL is not configured` | `.env` missing or command run from the wrong directory | Run from `backend/`; copy `.env.example` to `.env` and set the pooler URL |
+| `permission denied for schema extensions` | The connecting role cannot create extensions | Use the Supabase owner/postgres role for migrations, not a restricted runtime role |
 
 ## 11. Health check
 

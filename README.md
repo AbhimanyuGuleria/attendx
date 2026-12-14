@@ -8,10 +8,10 @@ can manually verify a student when a phone is unavailable, with a reason and an 
 
 ![AttendX landing page](docs/assets/frontend-home.png)
 
-> **Status:** Phase 1 — database and API design frozen on 14 December 2026. The Phase 0
-> foundation is verified: the FastAPI health API and static Next.js landing page run locally,
-> the Android SDK/emulator toolchain is ready, and CI passes on GitHub. Supabase/PostGIS,
-> authentication, attendance workflows, reports and Capacitor packaging are the next phases.
+> **Status:** Phase 2 — database, authentication and RBAC are implemented and verified on
+> 14 December 2026. Supabase PostgreSQL/PostGIS is live, the initial migration is applied, and
+> the API passes 32 automated tests plus a live smoke test. The Android app, check-in workflow,
+> dashboards and reports are the next phases.
 >
 > **Repository:** <https://github.com/AbhimanyuGuleria/attendx>
 >
@@ -27,8 +27,8 @@ can manually verify a student when a phone is unavailable, with a reason and an 
 | Android packaging | Capacitor (planned, Phase 4) | Reuse the web UI inside a native Android shell |
 | Native location | Custom Capacitor Android plugin | High-accuracy fix, accuracy, timestamp and mock-location signals |
 | Backend | Python 3.13 + FastAPI + Pydantic + SQLAlchemy | REST API, validation engine and business rules |
-| Database | Supabase PostgreSQL + PostGIS (pending) | Relational data and geospatial distance checks |
-| Auth | FastAPI-issued JWT + Argon2id + RBAC (planned) | Authentication, roles and server-side authorization |
+| Database | Supabase PostgreSQL + PostGIS (live) | Relational data and geospatial distance checks |
+| Auth | FastAPI-issued JWT + Argon2id + RBAC (implemented) | Authentication, roles and server-side authorization |
 | Deployment | Vercel + Render + Supabase (planned) | Frontend, backend and managed database |
 
 PostGIS `ST_DWithin` will be the authoritative geofence check. A Python Haversine helper is
@@ -47,14 +47,25 @@ GPS_Attendance/
 │  ├─ 04_SETUP_WINDOWS.md
 │  ├─ 05_SUPABASE_SETUP.md
 │  ├─ 06_PHASE1_FREEZE.md
+│  ├─ 07_PHASE2_AUTH.md
 │  ├─ PROGRESS.md
 │  └─ assets/
 ├─ backend/
+│  ├─ alembic/
+│  │  └─ versions/0001_initial.py
 │  ├─ app/
-│  │  ├─ api/routes/health.py
-│  │  ├─ core/config.py
+│  │  ├─ api/
+│  │  │  ├─ deps.py
+│  │  │  └─ routes/{auth,devices,health,users}.py
+│  │  ├─ cli/seed_admin.py
+│  │  ├─ core/
+│  │  ├─ db/
+│  │  ├─ models/
+│  │  ├─ schemas/
+│  │  ├─ services/
 │  │  └─ main.py
-│  ├─ tests/test_health.py
+│  ├─ tests/
+│  ├─ alembic.ini
 │  ├─ requirements.txt
 │  ├─ requirements-dev.txt
 │  ├─ requirements.lock.txt
@@ -83,11 +94,22 @@ python -m venv .venv
 python -m pip install --upgrade pip
 pip install -r requirements-dev.txt
 Copy-Item .env.example .env
+# Edit .env: set DATABASE_URL, JWT_SECRET_KEY and the SEED_ADMIN_* values.
+alembic upgrade head
+python -m app.cli.seed_admin
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 - Health: <http://127.0.0.1:8000/api/v1/health>
+- Readiness (PostgreSQL + PostGIS): <http://127.0.0.1:8000/api/v1/ready>
 - Swagger UI: <http://127.0.0.1:8000/docs>
+
+The seed command is idempotent and refuses to overwrite an existing account. Remove
+`SEED_ADMIN_PASSWORD` from `.env` after the first run. Never commit `.env`.
+
+The implemented API covers student registration, device-bound login, refresh rotation, logout,
+password change, `/auth/me`, admin user management, and device management. See the
+[API contract](docs/03_API_CONTRACT.md) and [Phase 2 implementation record](docs/07_PHASE2_AUTH.md).
 
 ### 2. Frontend
 
@@ -100,7 +122,8 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Open <http://localhost:3000>. The status card calls the backend health endpoint.
+Open <http://localhost:3000>. The current frontend is the landing page and API status card; the
+role dashboards are Phase 5.
 
 ### 3. Verify
 
@@ -124,8 +147,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 
 | Check | Result |
 |---|---|
-| Backend tests | 3 passed |
+| Backend tests | 32 passed |
 | Backend lint | `ruff check .` clean |
+| Database migration | `0001_initial` applied to Supabase; 10 tables, 7 enums, RLS, append-only triggers |
+| Alembic drift check | No new upgrade operations detected |
+| Live readiness | `200 OK`; PostgreSQL `ok`, PostGIS `3.3` |
+| Live authentication | Admin login, student registration, `/auth/me` and refresh rotation succeeded |
+| Live RBAC | Student received `403 AUTH_FORBIDDEN` on `GET /users` |
 | API health | `200 OK` with status, service, version, environment and UTC time |
 | CORS | `Access-Control-Allow-Origin: http://127.0.0.1:3000` |
 | Frontend lint | clean |
@@ -135,7 +163,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 | Android SDK | Platform 36, Build-Tools 36.0.0, Platform-Tools 37.0.3 |
 | Android emulator | 37.3.10.0; WHPX acceleration usable |
 | AVD | `AttendX_API_36` installed; second cold boot reached a responsive home screen |
-| GitHub CI | backend `ruff`/`pytest` and frontend `lint`/`build` passed on `main` |
+| GitHub CI | backend `ruff`/`pytest` and frontend `lint`/`build` passed on the Phase 0/1 commits |
 | Public repository | <https://github.com/AbhimanyuGuleria/attendx> |
 
 The emulator’s first boot showed a system ANR under first-boot optimisation load on this
@@ -159,13 +187,14 @@ test APK builds on a real device and field research must not be claimed until on
 - [Windows setup guide](docs/04_SETUP_WINDOWS.md)
 - [Supabase/PostGIS setup](docs/05_SUPABASE_SETUP.md)
 - [Phase 1 design freeze](docs/06_PHASE1_FREEZE.md)
+- [Phase 2 authentication and RBAC](docs/07_PHASE2_AUTH.md)
 - [Progress record](docs/PROGRESS.md)
 
 ## Roadmap
 
 - [x] Phase 0 — toolchain, documentation and scaffold
 - [x] Phase 1 — freeze database/API design
-- [ ] Phase 2 — schema, migrations, authentication and RBAC
+- [x] Phase 2 — schema, migrations, authentication and RBAC
 - [ ] Phase 3 — sessions, geofences and check-in validation
 - [ ] Phase 4 — Capacitor Android app and native location plugin
 - [ ] Phase 5 — faculty/admin dashboards and manual attendance
