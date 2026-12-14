@@ -225,6 +225,27 @@ end to end, and prepare the repository for GitHub.
 - [x] Frontend scaffold, lint and static build
 - [x] End-to-end API/browser smoke test
 - [x] Environment checker fixed and verified
-- [ ] Emulator confirmed comfortable for daily development
+- [x] Emulator boot verified for functional development (slow on the 8 GB host)
 - [ ] Supabase project created
 - [ ] GitHub repository published
+
+### Follow-up after commit `e7f2742`
+
+- Relaunched the emulator through `scripts/start-emulator.ps1`. Fixed two script issues found
+  during verification:
+  - Native `adb` stderr (“no devices/emulators found”) aborted the script while the emulator
+    was still starting. The wait loop now tolerates that output.
+  - The script now detects an already-running QEMU process instead of starting a second AVD.
+- Second cold boot completed without an ANR. The Pixel launcher became responsive after
+  pressing Home; a clean screenshot is saved at `docs/assets/emulator-home.png`.
+- Boot still takes several minutes on this machine. The emulator was shut down afterwards to
+  free RAM.
+- Added `.github/workflows/ci.yml`: backend `ruff` + `pytest` (Python 3.13, locked
+  dependencies) and frontend `npm ci` + `lint` + `build` (Node 22). CI has not run yet because
+  no GitHub remote exists.
+- Added `http://localhost` to the default CORS origins for the future Capacitor Android shell.
+- Aligned `docs/05_SUPABASE_SETUP.md` with the installed synchronous `psycopg` driver and
+  current environment variable names.
+- Re-ran backend checks after the follow-up: 3 tests passed, ruff clean.
+- The Android booted cleanly with the Google APIs image, so switching to an AOSP image is not
+  needed right now.

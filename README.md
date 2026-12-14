@@ -131,12 +131,19 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 | JDK | Temurin 21.0.13.1; `JAVA_HOME` points to the JDK root |
 | Android SDK | Platform 36, Build-Tools 36.0.0, Platform-Tools 37.0.3 |
 | Android emulator | 37.3.10.0; WHPX acceleration usable |
-| AVD | `AttendX_API_36` installed and booted once |
+| AVD | `AttendX_API_36` installed; second cold boot reached a responsive home screen |
 
 The emulator’s first boot showed a system ANR under first-boot optimisation load on this
-8 GB machine. Functional Android development remains valid; real-world GPS results are not.
-No physical Android phone is available, so a collaborator will test APK builds on a real device
-and field research must not be claimed until one is used.
+8 GB machine. After the data partition was initialised, the second cold boot completed without
+an ANR and the launcher was responsive. Boot still takes several minutes, so memory-heavy
+applications should be closed before Android testing. Functional Android development is valid;
+real-world GPS results are not. No physical Android phone is available, so a collaborator will
+test APK builds on a real device and field research must not be claimed until one is used.
+
+<p>
+  <img src="docs/assets/emulator-home.png" alt="Android API 36 emulator showing the Pixel home screen" width="260" />
+</p>
+
 
 ## Documentation
 

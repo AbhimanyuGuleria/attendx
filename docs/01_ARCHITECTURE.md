@@ -433,7 +433,8 @@ research. Gradle builds work without Android Studio; VS Code is the editor.
 2. Java 23 is still installed and is a non-LTS release. It is not the active build JDK.
 3. Android Studio is not installed. The Android SDK, `adb`, `sdkmanager`, emulator and a
    bootable AVD are installed instead. The first boot reported a system ANR under first-boot
-   dex-optimisation load; a lighter AOSP image is the fallback if this recurs.
+   dex-optimisation load; the second cold boot completed without an ANR and reached a responsive
+   launcher. A lighter AOSP image remains the fallback if performance degrades.
 4. Docker, `psql` and a local PostgreSQL server are not installed. The plan uses Supabase.
 5. Hardware: Intel i3-1005G1, 7.8 GB RAM. The Windows CIM query reports virtualization as
    disabled, but `systeminfo` reports that a hypervisor is running and WSL2 Ubuntu works, so

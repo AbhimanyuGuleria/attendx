@@ -104,15 +104,13 @@ Do not use `sslmode=disable`.
 The backend will use these names. Values go in `backend/.env`, which is ignored by Git.
 
 ```dotenv
-APP_ENV=development
+ENVIRONMENT=development
 APP_NAME=AttendX API
 API_V1_PREFIX=/api/v1
 
-# Supabase session pooler for the FastAPI application
-DATABASE_URL=postgresql+asyncpg://postgres.PROJECT_REF:PASSWORD@POOLER_HOST:5432/postgres
-
-# Migration connection (may be the same session pooler or the direct connection)
-MIGRATION_DATABASE_URL=postgresql+asyncpg://postgres.PROJECT_REF:PASSWORD@POOLER_HOST:5432/postgres
+# Supabase session pooler (IPv4, port 5432).
+# The project uses the synchronous psycopg 3 driver via SQLAlchemy.
+DATABASE_URL=postgresql+psycopg://postgres.PROJECT_REF:PASSWORD@POOLER_HOST:5432/postgres?sslmode=require
 
 # Generate with: python -c "import secrets; print(secrets.token_urlsafe(64))"
 JWT_SECRET_KEY=replace-me
@@ -120,16 +118,19 @@ JWT_ALGORITHM=HS256
 ACCESS_TOKEN_MINUTES=15
 REFRESH_TOKEN_DAYS=7
 
-CORS_ORIGINS=http://localhost:3000,capacitor://localhost,http://localhost
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost,capacitor://localhost
 ```
 
 Notes:
 
-- Percent-encode reserved characters in the password if it is inserted into a URL.
+- Percent-encode reserved characters in the password if it is inserted into a URL. If the
+  password contains `@`, `:`, `/` or `#`, building the URL by hand is error-prone; use
+  `urllib.parse.quote_plus` and verify locally.
 - Never commit `.env`.
 - Production values will be set in Render’s environment-variable UI, not in the repository.
 - The Supabase `anon` key is not needed because clients do not access the database directly.
 - The `service_role` key must never be shipped to the browser or Android app.
+- Alembic migrations use `DATABASE_URL`; no separate migration URL is required for the MVP.
 
 ## 6. Verify the database connection
 

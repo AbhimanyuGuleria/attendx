@@ -202,7 +202,7 @@ These are the recommended defaults. They must be confirmed before Phase 2.
 | Mock-location bypass | Proxy attendance | Layered signals; server-side plausibility; device binding; document limits; possible Play Integrity later |
 | Hardware limits (8 GB RAM; emulator-only development) | Slow Android builds; weak field-research validity | Use a lightweight AVD; obtain/borrow an Android phone before Phase 8; avoid Docker; close memory-heavy apps |
 | Supabase/network dependency | API unavailable or slow | Connection pooling; retries; health checks; demo-day checklist; optional local Postgres later |
-| JDK/Android toolchain mismatch | Gradle build failures | Install JDK 21; use Android Studio bundled JBR; pin versions |
+| JDK/Android toolchain mismatch | Gradle build failures | Pin JDK 21 through `JAVA_HOME`; use the verified command-line SDK; pin Gradle/AGP versions |
 | Time manipulation/offline replay | Invalid attendance | Server time window; location age limits; request IDs; nonce/replay design for offline extension |
 | Token theft/XSS | Account takeover | Short-lived access tokens; rotating refresh tokens; secure storage on Android; CSP; no secrets in Git |
 | Manual override abuse | Fake attendance | Faculty authorization; reason required; audit log; override-rate warning; admin review |
@@ -270,11 +270,13 @@ The project is complete when:
 1. **Database/auth:** Supabase PostgreSQL + PostGIS, with FastAPI-issued JWTs and RBAC.
 2. **Android testing:** no physical Android phone is currently available. Development will use
    the Android emulator. This is sufficient for UI and simulated-location testing but **not**
-   for valid real-world GPS or anti-spoofing experiments. A physical Android device must be
-   obtained or borrowed before Phase 8 results are described as field data. If no device is
-   available, the UROP evaluation must be labelled as a simulation study, not a real-world
-   deployment study.
-3. **Toolchain:** install JDK 21 and Android Studio. JDK 21 was installed and configured on
-   14 December 2026; Android Studio installation started the same day.
+   for valid real-world GPS or anti-spoofing experiments. A collaborator will test APK builds on
+   a real Android phone. A physical device must be available before Phase 8 results are described
+   as field data. If no device is available, the UROP evaluation must be labelled as a simulation
+   study, not a real-world deployment study.
+3. **Toolchain:** JDK 21 was installed and configured on 14 December 2026. The Android Studio
+   installer stalled, so Google’s command-line SDK tools, Platform 36, the emulator and the
+   `AttendX_API_36` AVD were installed on `I:` instead. Android Studio is optional.
 4. **GitHub:** publish the local repository as a public GitHub repository named `attendx`
-   after the Phase 0 scaffold is verified.
+   after the Phase 0 scaffold is verified. The scaffold was verified locally on 14 December 2026;
+   creating the remote and pushing remain owner actions.

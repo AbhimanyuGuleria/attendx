@@ -5,7 +5,7 @@ param(
     [switch]$Headless
 )
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 
 $sdk = [Environment]::GetEnvironmentVariable('ANDROID_HOME', 'User')
 if (-not $sdk) { $sdk = [Environment]::GetEnvironmentVariable('ANDROID_HOME', 'Machine') }
@@ -37,26 +37,31 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir 'emulator.log'
 $errLog = Join-Path $logDir 'emulator.err.log'
 
-$arguments = @(
-    '-avd', $AvdName,
-    '-no-snapshot',
-    '-no-audio',
-    '-no-boot-anim',
-    '-gpu', 'host',
-    '-memory', "$MemoryMb"
-)
-if ($Headless) { $arguments += '-no-window' }
+$runningQemu = Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue
+$process = $null
+if ($runningQemu) {
+    Write-Host 'An Android emulator process is already running. Waiting for it to finish booting ...'
+} else {
+    $arguments = @(
+        '-avd', $AvdName,
+        '-no-snapshot',
+        '-no-audio',
+        '-no-boot-anim',
+        '-gpu', 'host',
+        '-memory', "$MemoryMb"
+    )
+    if ($Headless) { $arguments += '-no-window' }
 
-$process = Start-Process -FilePath $emulator -ArgumentList $arguments -PassThru `
-    -RedirectStandardOutput $log -RedirectStandardError $errLog
-
-Write-Host "Started $AvdName (PID $($process.Id)). Waiting for boot ..."
+    $process = Start-Process -FilePath $emulator -ArgumentList $arguments -PassThru `
+        -RedirectStandardOutput $log -RedirectStandardError $errLog
+    Write-Host "Started $AvdName (PID $($process.Id)). Waiting for boot ..."
+}
 
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $booted = $false
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 5
-    if ($process.HasExited) {
+    if ($process -and $process.HasExited) {
         throw "The emulator exited with code $($process.ExitCode). See $errLog"
     }
     $boot = (& $adb shell getprop sys.boot_completed 2>$null | Out-String).Trim()

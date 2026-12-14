@@ -243,11 +243,16 @@ emulator-5554    device
 
 The first boot performs dex optimisation and can take several minutes on this CPU. In the
 initial verification, Android reported “Process system isn’t responding” during that load.
-The boot still completed (`sys.boot_completed=1`). If this repeats:
+The boot still completed (`sys.boot_completed=1`). A later cold boot, after the data partition
+was initialised, completed without an ANR and reached a responsive home screen. If the ANR
+returns:
 
 1. Wait for load to settle, or choose **Wait** in the dialog.
 2. Use a lighter AOSP system image (`system-images;android-36;default;x86_64`) if available.
 3. Keep the emulator at 2048 MB and close other applications.
+
+The scripts tolerate a slow boot: `start-emulator.ps1` polls for up to seven minutes and does
+not abort when `adb` briefly reports no devices.
 
 The emulator’s window can be closed with `adb emu kill`.
 
