@@ -82,6 +82,12 @@ GPS_Attendance/
 - [Supabase/PostGIS setup](docs/05_SUPABASE_SETUP.md)
 - [Progress record](docs/PROGRESS.md)
 
+## Environment check
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
+```
+
 ## Quick start
 
 Not available yet. The setup sequence is tracked in `docs/PROGRESS.md`.

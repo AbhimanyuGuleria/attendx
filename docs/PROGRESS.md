@@ -61,6 +61,7 @@ Phase 0 without writing application code prematurely.
 - `docs/04_SETUP_WINDOWS.md`
 - `docs/05_SUPABASE_SETUP.md`
 - `docs/PROGRESS.md`
+- `scripts/check-environment.ps1`
 
 ### Decisions made
 
