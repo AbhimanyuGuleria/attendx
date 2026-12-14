@@ -52,6 +52,8 @@ Phase 0 without writing application code prematurely.
 
 - `README.md`
 - `.gitignore`
+- `.gitattributes`
+- `.editorconfig`
 - `docs/00_PROJECT_CHARTER.md`
 - `docs/01_ARCHITECTURE.md`
 - `docs/02_DATABASE_DESIGN.md`
@@ -105,8 +107,8 @@ Phase 0 without writing application code prematurely.
 - [x] Database design drafted
 - [x] API contract drafted
 - [x] Progress record created
+- [x] Git repository initialized and committed (`a55cc5f`)
 - [ ] Stack decisions confirmed by the project owner
-- [ ] Git repository initialized and committed
 - [ ] Android toolchain installed
 - [ ] Supabase project created
 - [ ] Backend/frontend scaffold created
