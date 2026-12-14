@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api.routes import auth, devices, health, users
+from app.api.routes import auth, devices, geofences, health, users
 from app.core.config import settings
 from app.core.errors import AppError, error_body
 
@@ -165,6 +165,7 @@ def create_app() -> FastAPI:
     application.include_router(auth.router, prefix=settings.api_v1_prefix)
     application.include_router(users.router, prefix=settings.api_v1_prefix)
     application.include_router(devices.router, prefix=settings.api_v1_prefix)
+    application.include_router(geofences.router, prefix=settings.api_v1_prefix)
 
     @application.get("/", tags=["meta"])
     def root() -> dict[str, str]:

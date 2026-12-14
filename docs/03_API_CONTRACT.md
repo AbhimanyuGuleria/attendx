@@ -437,9 +437,10 @@ Create request:
 ```
 
 The backend converts to `GEOGRAPHY(POINT, 4326)` using longitude first. The client never sends
-a PostGIS WKT string. Response items return `latitude` and `longitude` extracted with `ST_Y`
-and `ST_X`. Deactivating a geofence does not change existing classes or sessions; the API
-rejects new classes that reference an inactive geofence.
+a PostGIS WKT string. Response items return `latitude` and `longitude` by wrapping the geography
+value in `ST_GeomFromEWKB` and applying `ST_X`/`ST_Y`, because PostGIS has no direct
+`ST_X(geography)` overload. Deactivating a geofence is idempotent and does not change existing
+classes or sessions; the API rejects new classes that reference an inactive geofence.
 
 ## 5. Sessions
 

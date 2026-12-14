@@ -468,3 +468,82 @@ limitations honestly.
 - [x] README and Phase 2 documentation updated
 - [x] Phase 2 commits pushed and CI verified (run `49301237767`)
 - [ ] GitHub collaborator invited for APK testing
+
+## Session 4 — 14 December 2026
+
+### Objective
+
+Start Phase 3 with administrative geofence management: the database already had the table, but
+no API, validation, audit events or tests existed.
+
+### Completed
+
+- Added `app/schemas/geofence.py`, `app/services/geofences.py` and
+  `app/api/routes/geofences.py`.
+- Registered `/api/v1/geofences` in the application.
+- Implemented create, list, get, partial update and idempotent soft deactivation.
+- Restricted writes to administrators and reads to administrators/faculty.
+- Converted client latitude/longitude to PostGIS `GEOGRAPHY(POINT, 4326)` with longitude first.
+- Read coordinates with `ST_X(ST_GeomFromEWKB(center))` and `ST_Y(ST_GeomFromEWKB(center))`
+  because PostGIS has no `ST_X(geography)` overload.
+- Added audit events `GEOFENCE_CREATED`, `GEOFENCE_UPDATED` and `GEOFENCE_DEACTIVATED`.
+- Rejected explicit nulls for required PATCH fields before SQL execution.
+- Added eight geofence tests covering validation, RBAC, updates, deactivation, audit and 404s.
+- Ran a live smoke test against Supabase as the seeded administrator and removed the temporary
+  geofence afterwards, leaving the demo database clean.
+- Added `docs/08_PHASE3_GEOFENCES.md`; updated the API contract, README and this log.
+- Confirmed the preceding documentation commit passed CI (run `49301607907`).
+
+### Verification results
+
+| Check | Result |
+|---|---|
+| `ruff check app tests` | clean |
+| Geofence tests | 8 passed |
+| Full `pytest` | 40 passed |
+| `alembic check` (live) | no new upgrade operations detected |
+| Live create geofence | `201`, coordinates and radius round-tripped |
+| Live get geofence | `200`, same coordinates |
+| Live patch geofence | `200`, name and radius updated |
+| Live list geofences | `200`, expected totals |
+| Live deactivate | `200`, `is_active = false`; repeat call `200` |
+| Live audit trail | create, update and deactivation rows present |
+| Cleanup | temporary geofence removed; zero geofences remain |
+
+### Errors encountered and resolved
+
+- `ST_Y(geography)` raised `UndefinedFunction` on Supabase. Reads now cast with
+  `ST_GeomFromEWKB`, which returns geometry.
+- Two tests passed JSON strings to `Session.get`; the SQLAlchemy UUID type expects `uuid.UUID`.
+  The tests now cast identifiers before database assertions.
+- The audit assertion compared a UUID column with a string. The test now casts the response ID.
+- The PATCH schema initially accepted `latitude: null, longitude: null`; the model validator now
+  rejects explicit nulls for required values.
+
+### Decisions recorded
+
+- Faculty have read-only geofence access. Only administrators define locations.
+- `include_inactive=true` is admin-only; faculty cannot enumerate retired locations.
+- Deactivation is idempotent and does not mutate existing classes or sessions.
+- There is no reactivation endpoint in the MVP. A retired location can be recreated.
+- Geofences remain circular; polygon support is deferred.
+
+### Next steps
+
+1. Implement classes and enrolments with role-scoped visibility and bulk enrolment outcomes.
+2. Implement faculty session creation, open/close/cancel and session snapshots.
+3. Implement the PostGIS check-in decision engine and attendance state machines.
+4. Add manual attendance and faculty review.
+5. Then build the Capacitor Android app and native location plugin.
+
+### Completion checklist for Session 4
+
+- [x] Geofence CRUD and soft deactivation implemented
+- [x] PostGIS coordinate round-trip verified live
+- [x] Admin/faculty RBAC enforced
+- [x] Audit events recorded
+- [x] 8 geofence tests added; 40 total passing
+- [x] Ruff clean and `alembic check` clean
+- [x] Live smoke test passed and test data removed
+- [x] README, API contract and Phase 3 geofence documentation updated
+- [ ] Geofence commit pushed and CI verified

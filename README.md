@@ -1,5 +1,7 @@
 # AttendX — Secure Geolocation-Based Smart Attendance System
 
+[![CI](https://github.com/AbhimanyuGuleria/attendx/actions/workflows/ci.yml/badge.svg)](https://github.com/AbhimanyuGuleria/attendx/actions/workflows/ci.yml)
+
 AttendX is an Android-first attendance platform for university classrooms. Faculty open a
 time-boxed attendance session bound to a geofence. Students check in from the Android app.
 The FastAPI backend validates identity, enrolment, time window, location, GPS accuracy,
@@ -8,10 +10,10 @@ can manually verify a student when a phone is unavailable, with a reason and an 
 
 ![AttendX landing page](docs/assets/frontend-home.png)
 
-> **Status:** Phase 2 — database, authentication and RBAC are implemented and verified on
-> 14 December 2026. Supabase PostgreSQL/PostGIS is live, the initial migration is applied, and
-> the API passes 32 automated tests plus a live smoke test. The Android app, check-in workflow,
-> dashboards and reports are the next phases.
+> **Status:** Phase 3 in progress — geofence management is implemented and verified on
+> 14 December 2026. Phase 2 database, authentication and RBAC remain live. The API passes
+> 40 automated tests. Classes, sessions, check-in, the Android app, dashboards and reports
+> are the next slices.
 >
 > **Repository:** <https://github.com/AbhimanyuGuleria/attendx>
 >
@@ -48,6 +50,7 @@ GPS_Attendance/
 │  ├─ 05_SUPABASE_SETUP.md
 │  ├─ 06_PHASE1_FREEZE.md
 │  ├─ 07_PHASE2_AUTH.md
+│  ├─ 08_PHASE3_GEOFENCES.md
 │  ├─ PROGRESS.md
 │  └─ assets/
 ├─ backend/
@@ -56,7 +59,7 @@ GPS_Attendance/
 │  ├─ app/
 │  │  ├─ api/
 │  │  │  ├─ deps.py
-│  │  │  └─ routes/{auth,devices,health,users}.py
+│  │  │  └─ routes/{auth,devices,geofences,health,users}.py
 │  │  ├─ cli/seed_admin.py
 │  │  ├─ core/
 │  │  ├─ db/
@@ -108,8 +111,10 @@ The seed command is idempotent and refuses to overwrite an existing account. Rem
 `SEED_ADMIN_PASSWORD` from `.env` after the first run. Never commit `.env`.
 
 The implemented API covers student registration, device-bound login, refresh rotation, logout,
-password change, `/auth/me`, admin user management, and device management. See the
-[API contract](docs/03_API_CONTRACT.md) and [Phase 2 implementation record](docs/07_PHASE2_AUTH.md).
+password change, `/auth/me`, admin user management, device management and geofence management.
+See the [API contract](docs/03_API_CONTRACT.md), the
+[Phase 2 implementation record](docs/07_PHASE2_AUTH.md) and the
+[Phase 3 geofence record](docs/08_PHASE3_GEOFENCES.md).
 
 ### 2. Frontend
 
@@ -147,13 +152,14 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 
 | Check | Result |
 |---|---|
-| Backend tests | 32 passed |
+| Backend tests | 40 passed |
 | Backend lint | `ruff check .` clean |
 | Database migration | `0001_initial` applied to Supabase; 10 tables, 7 enums, RLS, append-only triggers |
 | Alembic drift check | No new upgrade operations detected |
 | Live readiness | `200 OK`; PostgreSQL `ok`, PostGIS `3.3` |
 | Live authentication | Admin login, student registration, `/auth/me` and refresh rotation succeeded |
 | Live RBAC | Student received `403 AUTH_FORBIDDEN` on `GET /users` |
+| Live geofences | Create, get, patch, list and deactivate succeeded against Supabase |
 | API health | `200 OK` with status, service, version, environment and UTC time |
 | CORS | `Access-Control-Allow-Origin: http://127.0.0.1:3000` |
 | Frontend lint | clean |
@@ -163,7 +169,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 | Android SDK | Platform 36, Build-Tools 36.0.0, Platform-Tools 37.0.3 |
 | Android emulator | 37.3.10.0; WHPX acceleration usable |
 | AVD | `AttendX_API_36` installed; second cold boot reached a responsive home screen |
-| GitHub CI | backend `ruff`/`pytest`, frontend `lint`/`build` and PostGIS migration drift check passed (run [`49301237767`](https://github.com/AbhimanyuGuleria/attendx/actions/runs/49301237767)) |
+| GitHub CI | backend `ruff`/`pytest`, frontend `lint`/`build` and PostGIS migration drift check pass in GitHub Actions |
 | Public repository | <https://github.com/AbhimanyuGuleria/attendx> |
 
 The emulator’s first boot showed a system ANR under first-boot optimisation load on this
@@ -188,6 +194,7 @@ test APK builds on a real device and field research must not be claimed until on
 - [Supabase/PostGIS setup](docs/05_SUPABASE_SETUP.md)
 - [Phase 1 design freeze](docs/06_PHASE1_FREEZE.md)
 - [Phase 2 authentication and RBAC](docs/07_PHASE2_AUTH.md)
+- [Phase 3 geofence management](docs/08_PHASE3_GEOFENCES.md)
 - [Progress record](docs/PROGRESS.md)
 
 ## Roadmap
@@ -195,7 +202,7 @@ test APK builds on a real device and field research must not be claimed until on
 - [x] Phase 0 — toolchain, documentation and scaffold
 - [x] Phase 1 — freeze database/API design
 - [x] Phase 2 — schema, migrations, authentication and RBAC
-- [ ] Phase 3 — sessions, geofences and check-in validation
+- [ ] Phase 3 — geofences done; classes, sessions and check-in validation in progress
 - [ ] Phase 4 — Capacitor Android app and native location plugin
 - [ ] Phase 5 — faculty/admin dashboards and manual attendance
 - [ ] Phase 6 — reports, audit review and administration
