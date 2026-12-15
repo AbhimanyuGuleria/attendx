@@ -1,10 +1,14 @@
+import Link from "next/link";
+
 import { ApiStatus } from "@/components/api-status";
+import { Logo } from "@/components/logo";
+import { API_BASE_URL } from "@/lib/config";
 
 const stack = [
-  { layer: "API", detail: "FastAPI · Python", state: "Scaffolded" },
-  { layer: "Web", detail: "Next.js 16 · TypeScript", state: "Scaffolded" },
-  { layer: "Database", detail: "Supabase · PostGIS", state: "Awaiting project" },
-  { layer: "Android", detail: "Capacitor · Pixel 4a AVD", state: "Toolchain ready" },
+  { layer: "API", detail: "FastAPI · Python", state: "Implemented" },
+  { layer: "Web", detail: "Next.js 16 · TypeScript", state: "Implemented" },
+  { layer: "Database", detail: "Supabase · PostGIS", state: "Live" },
+  { layer: "Android", detail: "Capacitor · native GPS plugin", state: "Debug APK builds" },
 ];
 
 const roles = [
@@ -54,26 +58,6 @@ const steps = [
   },
 ];
 
-function Logo() {
-  return (
-    <span className="grid h-10 w-10 place-items-center rounded-2xl border border-emerald-300/25 bg-emerald-300/10">
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="h-5 w-5 text-emerald-300"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.8"
-      >
-        <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
-        <path d="m8.5 10 2.5 2.5 4.5-4.5" />
-      </svg>
-    </span>
-  );
-}
-
 export default function Home() {
   return (
     <main className="relative min-h-screen overflow-hidden bg-[#06100d] text-slate-100">
@@ -84,19 +68,25 @@ export default function Home() {
       />
 
       <header className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-6 lg:px-8">
-        <a href="#" className="flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300">
+        <Link href="/" className="flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300">
           <Logo />
           <span className="text-lg font-semibold tracking-tight">AttendX</span>
-        </a>
+        </Link>
         <div className="flex items-center gap-3">
           <span className="hidden rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1 text-xs font-medium text-emerald-200 sm:inline-flex">
-            Phase 0 · foundation
+            Dashboards live
           </span>
+          <Link
+            href="/login"
+            className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-white transition hover:border-white/30 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
+          >
+            Sign in
+          </Link>
           <a
-            href="http://127.0.0.1:8000/docs"
+            href={`${API_BASE_URL}/docs`}
             target="_blank"
             rel="noreferrer"
-            className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-white transition hover:border-white/30 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
+            className="hidden rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-white transition hover:border-white/30 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 sm:inline-flex"
           >
             API docs
           </a>
@@ -117,14 +107,20 @@ export default function Home() {
             make classroom attendance faster, fairer and auditable.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
+            <Link
+              href="/dashboard"
+              className="rounded-full bg-emerald-300 px-5 py-3 text-sm font-semibold text-emerald-950 transition hover:bg-emerald-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
+            >
+              Open dashboard
+            </Link>
             <a
               href="#how-it-works"
-              className="rounded-full bg-emerald-300 px-5 py-3 text-sm font-semibold text-emerald-950 transition hover:bg-emerald-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
+              className="rounded-full border border-white/15 px-5 py-3 text-sm font-semibold text-white transition hover:border-white/30 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
             >
               See how verification works
             </a>
             <a
-              href="http://127.0.0.1:8000/docs"
+              href={`${API_BASE_URL}/docs`}
               target="_blank"
               rel="noreferrer"
               className="rounded-full border border-white/15 px-5 py-3 text-sm font-semibold text-white transition hover:border-white/30 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
@@ -164,7 +160,7 @@ export default function Home() {
                 </div>
               </div>
               <span className="rounded-full border border-white/10 px-3 py-1 text-[11px] font-medium text-slate-300">
-                Local
+                Workspace
               </span>
             </div>
 

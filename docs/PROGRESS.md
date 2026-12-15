@@ -927,3 +927,88 @@ protection.
 
 - GitHub Actions run `49508709486` passed the backend `ruff`/`pytest`, frontend `lint`/`build`
   and PostGIS migration drift jobs.
+
+## Session 9 — 15 December 2026
+
+### Objective
+
+Finish the remaining non-phone product slice: combined browser/Android dashboards, Capacitor shell
+with native GPS capture, attendance history/summary/reports and CSV, administrator overview and
+suspicious attempts, and audit-log reads/UI — ready for physical-device handover.
+
+### Completed
+
+- Added `attendance_id` to each recorded row in the session roster response so dashboards can call
+  the review endpoint directly.
+- Implemented `GET /api/v1/attendance/history` with student/faculty/admin role scoping.
+- Implemented `GET /api/v1/attendance/me/summary` using the frozen completed-session denominator.
+- Implemented class/student reports and CSV downloads, session CSV and administrator-filtered
+  attendance CSV, including spreadsheet formula-prefix escaping.
+- Implemented `GET /api/v1/admin/overview`, `GET /api/v1/admin/suspicious-attempts`,
+  `GET /api/v1/audit-logs` and `GET /api/v1/audit-logs/{id}`.
+- Built the combined Next.js dashboards: landing, login, student registration, protected
+  `/dashboard`, student/faculty/admin overviews, sessions and session workspace, classes/rosters,
+  geofences, users, devices, reports/history, audit logs and account/password flows.
+- Added the Capacitor Android project (`dev.attendx.app`) and `AttendXLocationPlugin`, a local
+  plugin that requests foreground location permission, selects the best available fix, and returns
+  provider/accuracy/timestamp plus mock-location, mock-app-op and developer-options signals.
+- Added Capacitor npm scripts and ignored generated WebView assets in ESLint/git.
+- Added `docs/13_PHASE4_DASHBOARDS_CAPACITOR_REPORTS.md` and updated the API contract, README and
+  this log.
+
+### Verification results
+
+| Check | Result |
+|---|---|
+| Backend Ruff | clean |
+| Backend tests | 90 passed |
+| Alembic drift check | no new upgrade operations detected |
+| Frontend lint | clean |
+| Frontend production build | static export succeeds |
+| Dev-server smoke | `/`, `/login/` and `/dashboard/` returned HTTP 200 |
+| Live API smoke | history, admin overview, suspicious attempts and audit logs returned 200; admin student-summary correctly returned 403 |
+| Android debug build | `assembleDebug` succeeded |
+| APK inspection | `dev.attendx.app`, minSdk 26, targetSdk 37, Internet + foreground coarse/fine location only |
+| Physical Android/GPS test | pending collaborator phone |
+
+### Errors encountered and resolved
+
+- ESLint initially scanned synced Capacitor WebView assets; generated asset directories were added
+  to ESLint and git ignores.
+- The Android plugin initially caught a checked `SettingNotFoundException` that the selected
+  `getInt(..., default)` overloads do not throw; the catches were corrected to `RuntimeException`.
+- The landing page initially called the client-only `cn()` helper from server-rendered `Logo`;
+  `Logo` was made server-safe, after which the root route returned HTTP 200.
+
+### Decisions recorded
+
+- One responsive Next.js UI serves browser and Android; only device-bound GPS capture requires the
+  native shell.
+- The native plugin uses foreground location only and a 15-second best-fix window.
+- Report date filters use session `starts_at` for class/student summaries and `recorded_at` for
+  history/attendance CSV.
+- No migration was required for history/reports/admin/audit reads.
+- No field GPS accuracy, mock-detection rate or physical-presence claim is made without a phone.
+
+### Next steps
+
+1. Commit/push this slice and verify GitHub Actions.
+2. Send the debug APK and handover checklist in `13_PHASE4_DASHBOARDS_CAPACITOR_REPORTS.md` to the
+   collaborator for physical-device validation.
+3. Invite the collaborator once their GitHub username is supplied.
+4. Production deployment, HTTPS API configuration for phone builds, Keystore-backed credential
+   storage and final hardening remain release tasks.
+
+### Completion checklist for Session 9
+
+- [x] Combined student/faculty/admin dashboards implemented
+- [x] Capacitor Android shell and native location plugin implemented
+- [x] Android debug APK builds
+- [x] Attendance history and student summary implemented
+- [x] Class/student/session reports and CSV implemented
+- [x] Admin overview, suspicious attempts and audit reads implemented
+- [x] 90 backend tests passing; Ruff and Alembic checks clean
+- [x] Frontend lint/build clean and Android APK rebuilt with latest assets
+- [x] Documentation updated
+- [ ] Session 9 commit pushed and CI verified
+- [ ] Physical Android validation by collaborator

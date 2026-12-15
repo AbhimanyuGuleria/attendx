@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from fastapi import Request
@@ -18,7 +18,7 @@ from app.core.security import (
     canonical_payload_hash,
     hash_installation_id,
 )
-from app.models.academic import Enrollment
+from app.models.academic import CourseClass, Enrollment
 from app.models.attendance import Attendance, AttendanceAttempt
 from app.models.auth import Device, User
 from app.models.enums import (
@@ -32,6 +32,9 @@ from app.models.enums import (
 from app.models.session import Session as AttendanceSession
 from app.schemas.attendance import (
     AttemptStudent,
+    AttendanceHistoryClass,
+    AttendanceHistoryItem,
+    AttendanceHistoryStudent,
     AttendanceReviewRequest,
     AttendanceReviewResponse,
     CheckInRequest,
@@ -1160,6 +1163,7 @@ def get_session_attendance(
             Enrollment.student_id,
             User.roll_number,
             User.full_name,
+            Attendance.id,
             Attendance.status,
             Attendance.method,
             Attendance.recorded_at,
@@ -1202,6 +1206,7 @@ def get_session_attendance(
                 student_id=row.student_id,
                 roll_number=row.roll_number,
                 full_name=row.full_name,
+                attendance_id=row.id,
                 attendance_status=status,
                 method=row.method,
                 recorded_at=row.recorded_at,
@@ -1275,5 +1280,104 @@ def list_session_attempts(
             signals=dict(attempt.signals or {}),
         )
         for attempt, user in rows
+    ]
+    return items, total
+
+
+def list_attendance_history(
+    db: Session,
+    *,
+    actor: User,
+    class_id: uuid.UUID | None,
+    session_id: uuid.UUID | None,
+    student_id: uuid.UUID | None,
+    status: AttendanceStatus | None,
+    from_date: date | None,
+    to_date: date | None,
+    offset: int,
+    limit: int,
+) -> tuple[list[AttendanceHistoryItem], int]:
+    """Return final attendance rows scoped to the actor's role.
+
+    Students always see only their own rows. A supplied ``student_id`` is
+    ignored for students rather than allowing them to probe another student's
+    history. Faculty see rows from sessions they own; administrators see all.
+    Date filters apply to ``attendance.recorded_at`` in UTC.
+    """
+
+    if from_date is not None and to_date is not None and to_date < from_date:
+        raise AppError(
+            422, "VALIDATION_ERROR", "to_date must not be before from_date."
+        )
+
+    role = enum_value(actor.role)
+    conditions = []
+    if role == UserRole.STUDENT.value:
+        conditions.append(Attendance.student_id == actor.id)
+    elif role == UserRole.FACULTY.value:
+        conditions.append(AttendanceSession.faculty_id == actor.id)
+        if student_id is not None:
+            conditions.append(Attendance.student_id == student_id)
+    elif role == UserRole.ADMIN.value:
+        if student_id is not None:
+            conditions.append(Attendance.student_id == student_id)
+    else:
+        raise AppError(403, "AUTH_FORBIDDEN", "This role cannot view attendance history.")
+
+    if class_id is not None:
+        conditions.append(AttendanceSession.class_id == class_id)
+    if session_id is not None:
+        conditions.append(Attendance.session_id == session_id)
+    if status is not None:
+        conditions.append(Attendance.status == status)
+    if from_date is not None:
+        conditions.append(
+            Attendance.recorded_at >= datetime.combine(from_date, time.min, tzinfo=UTC)
+        )
+    if to_date is not None:
+        conditions.append(
+            Attendance.recorded_at
+            < datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=UTC)
+        )
+
+    count_statement = (
+        select(func.count())
+        .select_from(Attendance)
+        .join(AttendanceSession, AttendanceSession.id == Attendance.session_id)
+        .join(CourseClass, CourseClass.id == AttendanceSession.class_id)
+        .where(*conditions)
+    )
+    total = db.scalar(count_statement) or 0
+
+    rows = db.execute(
+        select(Attendance, AttendanceSession, CourseClass, User)
+        .join(AttendanceSession, AttendanceSession.id == Attendance.session_id)
+        .join(CourseClass, CourseClass.id == AttendanceSession.class_id)
+        .join(User, User.id == Attendance.student_id)
+        .where(*conditions)
+        .order_by(Attendance.recorded_at.desc(), Attendance.id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+
+    items = [
+        AttendanceHistoryItem(
+            attendance_id=attendance.id,
+            session_id=attendance.session_id,
+            class_=AttendanceHistoryClass(
+                id=course.id,
+                code=course.code,
+                name=course.name,
+            ),
+            student=AttendanceHistoryStudent(
+                id=student.id,
+                roll_number=student.roll_number,
+                full_name=student.full_name,
+            ),
+            status=attendance.status,
+            method=attendance.method,
+            recorded_at=attendance.recorded_at,
+        )
+        for attendance, _session, course, student in rows
     ]
     return items, total

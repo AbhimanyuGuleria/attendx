@@ -851,6 +851,12 @@ Response `200 OK`:
 }
 ```
 
+Implementation addendum (Phase 4): students are always scoped to their own rows and a supplied
+`student_id` is ignored for them; faculty are scoped to sessions they own; administrators see all
+rows. Date filters apply to `attendance.recorded_at` in UTC. Rows are newest first. The roster
+response in section 6 also includes `attendance_id` for each recorded student so the dashboard can
+call the review endpoint without a separate lookup.
+
 ### `GET /sessions/{session_id}/attendance`
 
 Faculty/admin view of a session. Replaces the old duplicate `/attendance/session/{id}` route.
@@ -973,6 +979,10 @@ Only `GPS_VERIFIED` and `MANUAL_VERIFIED` count as present. `FLAGGED_FOR_REVIEW`
 `CLOSED`, or status `OPEN` with `ends_at <= now()`. Cancelled and never-opened sessions do not
 count.
 
+Implementation addendum (Phase 4): `GET /attendance/me/summary` is student-only and accepts the
+same UTC `from_date`/`to_date` filters over session `starts_at`. Percentages are rounded to two
+decimals and are `0` when the denominator is `0`.
+
 ## 7. Reports
 
 | Method | Path | Role | Purpose |
@@ -991,6 +1001,12 @@ BOM only if Excel compatibility requires it; document the choice.
 Report queries accept `from_date` and `to_date`. The denominator is completed sessions only:
 status `CLOSED`, or status `OPEN` with `ends_at <= now()`. Cancelled and never-opened sessions
 are excluded. `FLAGGED_FOR_REVIEW` is reported separately and is not counted as present.
+
+Implementation addendum (Phase 4): class and student reports use the completed-session denominator
+above and session `starts_at` for date filters. The filtered attendance CSV uses
+`attendance.recorded_at` for date filters and the same role scoping as
+`GET /attendance/history`. CSV cells beginning with `=`, `+`, `-` or `@` are prefixed with a
+single quote to reduce spreadsheet formula injection. No BOM is emitted.
 
 ## 8. Admin overview, suspicious activity and audit
 
@@ -1016,6 +1032,12 @@ Audit actions include:
 - `READINESS_CHECK_FAILED` (optional operational event)
 
 Audit logs are append-only. No endpoint updates or deletes them.
+
+Implementation addendum (Phase 4): `GET /admin/suspicious-attempts` accepts `decision`, `mock`,
+`min_risk_score`, `from_date` and `to_date`; an attempt is suspicious when it was flagged/rejected,
+has risk score at least 50, or carries a mock-location signal. `GET /audit-logs` accepts `action`,
+`actor_id`, `entity_type`, `entity_id`, `from_date` and `to_date`, newest first. Audit responses
+include a small actor brief when the actor still exists.
 
 ## 9. Error format
 

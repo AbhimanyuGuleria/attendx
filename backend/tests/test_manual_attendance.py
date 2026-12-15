@@ -434,6 +434,12 @@ def test_flagged_attendance_can_be_rejected(
     assert view.status_code == 200
     assert view.json()["counts"]["absent"] == 1
     assert view.json()["counts"]["flagged"] == 0
+    student_row = next(
+        row
+        for row in view.json()["students"]
+        if row["student_id"] == ctx["student"]["id"]
+    )
+    assert student_row["attendance_id"] == flagged_body["attendance_id"]
 
 
 def test_review_access_and_non_flagged_rows(

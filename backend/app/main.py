@@ -12,12 +12,15 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes import (
+    admin,
     attendance,
+    audit_logs,
     auth,
     classes,
     devices,
     geofences,
     health,
+    reports,
     sessions,
     users,
 )
@@ -178,6 +181,9 @@ def create_app() -> FastAPI:
     application.include_router(classes.router, prefix=settings.api_v1_prefix)
     application.include_router(sessions.router, prefix=settings.api_v1_prefix)
     application.include_router(attendance.router, prefix=settings.api_v1_prefix)
+    application.include_router(reports.router, prefix=settings.api_v1_prefix)
+    application.include_router(admin.router, prefix=settings.api_v1_prefix)
+    application.include_router(audit_logs.router, prefix=settings.api_v1_prefix)
 
     @application.get("/", tags=["meta"])
     def root() -> dict[str, str]:

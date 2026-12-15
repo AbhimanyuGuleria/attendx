@@ -132,6 +132,7 @@ class SessionAttendanceStudent(BaseModel):
     student_id: uuid.UUID
     roll_number: str | None
     full_name: str
+    attendance_id: uuid.UUID | None
     attendance_status: AttendanceStatus | None
     method: AttendanceMethod | None
     recorded_at: datetime | None
@@ -147,6 +148,30 @@ class AttemptStudent(BaseModel):
     id: uuid.UUID
     roll_number: str | None
     full_name: str
+
+
+class AttendanceHistoryClass(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+
+
+class AttendanceHistoryStudent(BaseModel):
+    id: uuid.UUID
+    roll_number: str | None
+    full_name: str
+
+
+class AttendanceHistoryItem(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    attendance_id: uuid.UUID
+    session_id: uuid.UUID
+    class_: AttendanceHistoryClass = Field(alias="class")
+    student: AttendanceHistoryStudent
+    status: AttendanceStatus
+    method: AttendanceMethod
+    recorded_at: datetime
 
 
 class SessionAttemptItem(BaseModel):

@@ -10,11 +10,9 @@ can manually verify a student when a phone is unavailable, with a reason and an 
 
 ![AttendX landing page](docs/assets/frontend-home.png)
 
-> **Status:** Phase 3 backend complete — geofences, classes/enrolments, faculty sessions,
-> device-bound GPS check-in, manual attendance and flagged-attendance review are implemented and
-> verified on 15 December 2026. Phase 2 database, authentication and RBAC remain live. The API
-> passes 85 automated tests. The combined browser/Android dashboards, reports and the Android app
-> are the next slices.
+> **Status:** Backend, combined browser/Android dashboards, Capacitor Android shell with native GPS
+> plugin, reports/CSV and audit reads are implemented and verified locally on 15 December 2026. The API
+> passes 90 automated tests. Physical Android/GPS field validation is pending a collaborator phone.
 >
 > **Repository:** <https://github.com/AbhimanyuGuleria/attendx>
 >
@@ -27,12 +25,12 @@ can manually verify a student when a phone is unavailable, with a reason and an 
 | Layer | Technology | Purpose |
 |---|---|---|
 | Web UI | Next.js 16 + React 19 + TypeScript + Tailwind CSS 4 | Student, faculty and admin interfaces |
-| Android packaging | Capacitor (planned, Phase 4) | Reuse the web UI inside a native Android shell |
+| Android packaging | Capacitor (implemented) | Reuse the web UI inside a native Android shell |
 | Native location | Custom Capacitor Android plugin | High-accuracy fix, accuracy, timestamp and mock-location signals |
 | Backend | Python 3.13 + FastAPI + Pydantic + SQLAlchemy | REST API, validation engine and business rules |
 | Database | Supabase PostgreSQL + PostGIS (live) | Relational data and geospatial distance checks |
 | Auth | FastAPI-issued JWT + Argon2id + RBAC (implemented) | Authentication, roles and server-side authorization |
-| Deployment | Vercel + Render + Supabase (planned) | Frontend, backend and managed database |
+| Deployment | Vercel + Render + Supabase (planned) | Frontend, backend and managed database (local/dev builds verified) |
 
 PostGIS `ST_Distance` from the session’s geofence snapshot is the authoritative geofence check.
 A Python Haversine value is always computed and compared; a mismatch fails closed rather than
@@ -57,6 +55,7 @@ GPS_Attendance/
 │  ├─ 10_PHASE3_SESSIONS.md
 │  ├─ 11_PHASE3_CHECKIN.md
 │  ├─ 12_PHASE3_MANUAL_REVIEW.md
+│  ├─ 13_PHASE4_DASHBOARDS_CAPACITOR_REPORTS.md
 │  ├─ PROGRESS.md
 │  └─ assets/
 ├─ backend/
@@ -65,7 +64,7 @@ GPS_Attendance/
 │  ├─ app/
 │  │  ├─ api/
 │  │  │  ├─ deps.py
-│  │  │  └─ routes/{attendance,auth,classes,devices,geofences,health,sessions,users}.py
+│  │  │  └─ routes/{admin,attendance,audit_logs,auth,classes,devices,geofences,health,reports,sessions,users}.py
 │  │  ├─ cli/seed_admin.py
 │  │  ├─ core/
 │  │  ├─ db/
@@ -80,9 +79,11 @@ GPS_Attendance/
 │  ├─ requirements.lock.txt
 │  └─ pyproject.toml
 ├─ frontend/
-│  ├─ src/app/
-│  ├─ src/components/api-status.tsx
-│  ├─ src/lib/config.ts
+│  ├─ android/                 # Capacitor project + AttendXLocationPlugin.java
+│  ├─ capacitor.config.ts
+│  ├─ src/app/                 # landing, login, register, dashboard
+│  ├─ src/components/
+│  ├─ src/lib/
 │  ├─ next.config.ts
 │  └─ package.json
 ├─ scripts/
@@ -119,14 +120,16 @@ The seed command is idempotent and refuses to overwrite an existing account. Rem
 The implemented API covers student registration, device-bound login, refresh rotation, logout,
 password change, `/auth/me`, admin user management, device management, geofence management,
 classes, enrolments, faculty sessions, device-bound GPS check-in, faculty manual attendance,
-flagged-attendance review, session attendance and attempt review. See the
-[API contract](docs/03_API_CONTRACT.md), the
+flagged-attendance review, session attendance and attempt review, attendance history/summary,
+class/student/session reports and CSV exports, administrator overview/suspicious attempts and
+audit-log reads. See the [API contract](docs/03_API_CONTRACT.md), the
 [Phase 2 implementation record](docs/07_PHASE2_AUTH.md), the
 [Phase 3 geofence record](docs/08_PHASE3_GEOFENCES.md), the
 [Phase 3 classes record](docs/09_PHASE3_CLASSES_ENROLLMENTS.md), the
 [Phase 3 sessions record](docs/10_PHASE3_SESSIONS.md), the
-[Phase 3 check-in record](docs/11_PHASE3_CHECKIN.md) and the
-[Phase 3 manual/review record](docs/12_PHASE3_MANUAL_REVIEW.md).
+[Phase 3 check-in record](docs/11_PHASE3_CHECKIN.md), the
+[Phase 3 manual/review record](docs/12_PHASE3_MANUAL_REVIEW.md) and the
+[Phase 4 dashboards/Capacitor/reports record](docs/13_PHASE4_DASHBOARDS_CAPACITOR_REPORTS.md).
 
 ### 2. Frontend
 
@@ -139,8 +142,16 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Open <http://localhost:3000>. The current frontend is the landing page and API status card; the
-role dashboards are Phase 5.
+Open <http://localhost:3000>. Sign in to reach the combined role dashboard at `/dashboard`.
+The same static UI is packaged for Android; GPS check-in requires that Android shell.
+
+Build the Android debug APK:
+
+```powershell
+cd I:\GPS_Attendance\frontend
+npm run android:assembleDebug
+# APK: android\app\build\outputs\apk\debug\app-debug.apk
+```
 
 ### 3. Verify
 
@@ -154,6 +165,7 @@ cd I:\GPS_Attendance\backend
 cd I:\GPS_Attendance\frontend
 npm run lint
 npm run build        # writes static export to out/
+npm run android:assembleDebug
 
 # Toolchain
 cd I:\GPS_Attendance
@@ -164,7 +176,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 
 | Check | Result |
 |---|---|
-| Backend tests | 85 passed |
+| Backend tests | 90 passed |
 | Backend lint | `ruff check .` clean |
 | Database migration | `0001_initial` applied to Supabase; 10 tables, 7 enums, RLS, append-only triggers |
 | Alembic drift check | No new upgrade operations detected |
@@ -176,13 +188,15 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 | Live sessions | Create with PostGIS snapshot, open, student/faculty active lists, detail and close succeeded against Supabase |
 | Live check-in | Device-bound accepted, idempotent replay, duplicate `409`, outside `422`, faculty attendance/attempts views and PostGIS distance succeeded against Supabase |
 | Live manual/review | Manual `201`, duplicate `409`, flagged approval/rejection, second-review `409`, closed-session `409`, override warning and PostGIS flagged attempts succeeded against Supabase |
+| Live history/reports/audit | `GET /attendance/history`, `/admin/overview`, `/admin/suspicious-attempts` and `/audit-logs` returned `200` against the live API; populated report logic is covered by automated tests |
+| Android debug APK | `assembleDebug` succeeded; package `dev.attendx.app`; foreground location + Internet permissions only (physical-device run pending) |
 | API health | `200 OK` with status, service, version, environment and UTC time |
 | CORS | `Access-Control-Allow-Origin: http://127.0.0.1:3000` |
 | Frontend lint | clean |
 | Frontend build | static export generated successfully |
 | Browser smoke test | landing page rendered; API status showed “API online” |
 | JDK | Temurin 21.0.13.1; `JAVA_HOME` points to the JDK root |
-| Android SDK | Platform 36, Build-Tools 36.0.0, Platform-Tools 37.0.3 |
+| Android SDK | Platforms 36/37, Build-Tools 36.0.0, Platform-Tools 37.0.3 |
 | Android emulator | 37.3.10.0; WHPX acceleration usable |
 | AVD | `AttendX_API_36` installed; second cold boot reached a responsive home screen |
 | GitHub CI | backend `ruff`/`pytest`, frontend `lint`/`build` and PostGIS migration drift check pass in GitHub Actions |
@@ -215,6 +229,7 @@ test APK builds on a real device and field research must not be claimed until on
 - [Phase 3 faculty sessions](docs/10_PHASE3_SESSIONS.md)
 - [Phase 3 GPS check-in](docs/11_PHASE3_CHECKIN.md)
 - [Phase 3 manual attendance and review](docs/12_PHASE3_MANUAL_REVIEW.md)
+- [Phase 4 dashboards, Capacitor, reports and audit](docs/13_PHASE4_DASHBOARDS_CAPACITOR_REPORTS.md)
 - [Progress record](docs/PROGRESS.md)
 
 ## Roadmap
@@ -223,10 +238,10 @@ test APK builds on a real device and field research must not be claimed until on
 - [x] Phase 1 — freeze database/API design
 - [x] Phase 2 — schema, migrations, authentication and RBAC
 - [x] Phase 3 — geofences, classes/enrolments, sessions, GPS check-in, manual attendance and review
-- [ ] Phase 4 — Capacitor Android app and native location plugin
-- [ ] Phase 5 — combined browser/Android student, faculty and admin dashboards
-- [ ] Phase 6 — reports, audit review and administration
-- [ ] Phase 7 — deployment, security hardening and CI
+- [x] Phase 4 — Capacitor Android shell and native location plugin (physical-device validation pending)
+- [x] Phase 5 — combined browser/Android student, faculty and admin dashboards
+- [x] Phase 6 — reports/CSV, audit reads and administration
+- [ ] Phase 7 — production deployment and final security hardening
 - [ ] Phase 8 — UROP evaluation with a physical Android device
 
 ## License
