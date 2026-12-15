@@ -355,7 +355,8 @@ tolerance; a mismatch is treated as a coordinate-order or database failure and f
   present until faculty review. Approval sets `MANUAL_VERIFIED` while preserving the GPS
   method and attempt. Rejection sets `REJECTED` and is final for that student/session.
 - Manual attendance creates a `MANUAL_VERIFIED` row. It is allowed while the session is
-  `OPEN`, by the assigned faculty, up to 60 minutes after `ends_at`.
+  `OPEN`, by the assigned faculty, up to 60 minutes after `ends_at`. Administrators may review
+  flagged rows but cannot create manual attendance.
 
 ### 7.5 Session geofence snapshot
 

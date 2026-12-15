@@ -10,10 +10,11 @@ can manually verify a student when a phone is unavailable, with a reason and an 
 
 ![AttendX landing page](docs/assets/frontend-home.png)
 
-> **Status:** Phase 3 in progress — geofences, classes/enrolments, faculty sessions and
-> device-bound GPS check-in are implemented and verified on 15 December 2026. Phase 2 database,
-> authentication and RBAC remain live. The API passes 77 automated tests. Manual attendance,
-> review, dashboards, reports and the Android app are the next slices.
+> **Status:** Phase 3 backend complete — geofences, classes/enrolments, faculty sessions,
+> device-bound GPS check-in, manual attendance and flagged-attendance review are implemented and
+> verified on 15 December 2026. Phase 2 database, authentication and RBAC remain live. The API
+> passes 85 automated tests. The combined browser/Android dashboards, reports and the Android app
+> are the next slices.
 >
 > **Repository:** <https://github.com/AbhimanyuGuleria/attendx>
 >
@@ -55,6 +56,7 @@ GPS_Attendance/
 │  ├─ 09_PHASE3_CLASSES_ENROLLMENTS.md
 │  ├─ 10_PHASE3_SESSIONS.md
 │  ├─ 11_PHASE3_CHECKIN.md
+│  ├─ 12_PHASE3_MANUAL_REVIEW.md
 │  ├─ PROGRESS.md
 │  └─ assets/
 ├─ backend/
@@ -116,13 +118,15 @@ The seed command is idempotent and refuses to overwrite an existing account. Rem
 
 The implemented API covers student registration, device-bound login, refresh rotation, logout,
 password change, `/auth/me`, admin user management, device management, geofence management,
-classes, enrolments, faculty sessions, device-bound GPS check-in, session attendance and
-attempt review. See the [API contract](docs/03_API_CONTRACT.md), the
+classes, enrolments, faculty sessions, device-bound GPS check-in, faculty manual attendance,
+flagged-attendance review, session attendance and attempt review. See the
+[API contract](docs/03_API_CONTRACT.md), the
 [Phase 2 implementation record](docs/07_PHASE2_AUTH.md), the
 [Phase 3 geofence record](docs/08_PHASE3_GEOFENCES.md), the
 [Phase 3 classes record](docs/09_PHASE3_CLASSES_ENROLLMENTS.md), the
-[Phase 3 sessions record](docs/10_PHASE3_SESSIONS.md) and the
-[Phase 3 check-in record](docs/11_PHASE3_CHECKIN.md).
+[Phase 3 sessions record](docs/10_PHASE3_SESSIONS.md), the
+[Phase 3 check-in record](docs/11_PHASE3_CHECKIN.md) and the
+[Phase 3 manual/review record](docs/12_PHASE3_MANUAL_REVIEW.md).
 
 ### 2. Frontend
 
@@ -160,7 +164,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 
 | Check | Result |
 |---|---|
-| Backend tests | 77 passed |
+| Backend tests | 85 passed |
 | Backend lint | `ruff check .` clean |
 | Database migration | `0001_initial` applied to Supabase; 10 tables, 7 enums, RLS, append-only triggers |
 | Alembic drift check | No new upgrade operations detected |
@@ -171,6 +175,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 | Live classes/enrolments | Create class, bulk enrol, faculty/student visibility, roster and drop succeeded against Supabase |
 | Live sessions | Create with PostGIS snapshot, open, student/faculty active lists, detail and close succeeded against Supabase |
 | Live check-in | Device-bound accepted, idempotent replay, duplicate `409`, outside `422`, faculty attendance/attempts views and PostGIS distance succeeded against Supabase |
+| Live manual/review | Manual `201`, duplicate `409`, flagged approval/rejection, second-review `409`, closed-session `409`, override warning and PostGIS flagged attempts succeeded against Supabase |
 | API health | `200 OK` with status, service, version, environment and UTC time |
 | CORS | `Access-Control-Allow-Origin: http://127.0.0.1:3000` |
 | Frontend lint | clean |
@@ -209,6 +214,7 @@ test APK builds on a real device and field research must not be claimed until on
 - [Phase 3 classes and enrolments](docs/09_PHASE3_CLASSES_ENROLLMENTS.md)
 - [Phase 3 faculty sessions](docs/10_PHASE3_SESSIONS.md)
 - [Phase 3 GPS check-in](docs/11_PHASE3_CHECKIN.md)
+- [Phase 3 manual attendance and review](docs/12_PHASE3_MANUAL_REVIEW.md)
 - [Progress record](docs/PROGRESS.md)
 
 ## Roadmap
@@ -216,9 +222,9 @@ test APK builds on a real device and field research must not be claimed until on
 - [x] Phase 0 — toolchain, documentation and scaffold
 - [x] Phase 1 — freeze database/API design
 - [x] Phase 2 — schema, migrations, authentication and RBAC
-- [ ] Phase 3 — geofences, classes/enrolments, sessions and GPS check-in done; manual attendance/review next
+- [x] Phase 3 — geofences, classes/enrolments, sessions, GPS check-in, manual attendance and review
 - [ ] Phase 4 — Capacitor Android app and native location plugin
-- [ ] Phase 5 — faculty/admin dashboards and manual attendance
+- [ ] Phase 5 — combined browser/Android student, faculty and admin dashboards
 - [ ] Phase 6 — reports, audit review and administration
 - [ ] Phase 7 — deployment, security hardening and CI
 - [ ] Phase 8 — UROP evaluation with a physical Android device

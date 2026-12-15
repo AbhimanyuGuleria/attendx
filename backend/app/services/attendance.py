@@ -32,8 +32,13 @@ from app.models.enums import (
 from app.models.session import Session as AttendanceSession
 from app.schemas.attendance import (
     AttemptStudent,
+    AttendanceReviewRequest,
+    AttendanceReviewResponse,
     CheckInRequest,
     CheckInResponse,
+    ManualAttendanceRequest,
+    ManualAttendanceResponse,
+    ReviewDecision,
     SessionAttemptItem,
     SessionAttendanceCounts,
     SessionAttendanceResponse,
@@ -826,6 +831,301 @@ def _resolve_attendance_race(
         409,
         "CONFLICT",
         "The check-in could not be completed. Please retry.",
+    )
+
+
+def _get_student(db: Session, student_id: uuid.UUID) -> User:
+    student = db.get(User, student_id)
+    if (
+        student is None
+        or enum_value(student.role) != UserRole.STUDENT.value
+        or not student.is_active
+    ):
+        raise AppError(404, "NOT_FOUND", "Student not found.")
+    return student
+
+
+def _duplicate_attendance_error(existing: Attendance) -> AppError:
+    status_value = enum_value(existing.status)
+    message = "Attendance is already recorded for this session."
+    if status_value == AttendanceStatus.FLAGGED_FOR_REVIEW.value:
+        message = (
+            "Attendance is already recorded and flagged for review. "
+            "Use the review endpoint instead."
+        )
+    return AppError(
+        409,
+        "DUPLICATE_ATTENDANCE",
+        message,
+        details={
+            "attendance_id": str(existing.id),
+            "attendance_status": status_value,
+            "method": enum_value(existing.method),
+        },
+    )
+
+
+def _write_manual_override_audit(
+    db: Session,
+    *,
+    actor: User,
+    record: SessionRecord,
+    request: Request | None,
+) -> None:
+    session_id = record.attendance_session.id
+    enrolled = (
+        db.scalar(
+            select(func.count())
+            .select_from(Enrollment)
+            .where(
+                Enrollment.class_id == record.course.id,
+                Enrollment.status == EnrollmentStatus.ACTIVE,
+            )
+        )
+        or 0
+    )
+    manual_count = (
+        db.scalar(
+            select(func.count())
+            .select_from(Attendance)
+            .where(
+                Attendance.session_id == session_id,
+                Attendance.method == AttendanceMethod.MANUAL,
+                Attendance.status == AttendanceStatus.MANUAL_VERIFIED,
+            )
+        )
+        or 0
+    )
+    ratio = manual_count / enrolled if enrolled else 0.0
+    if ratio <= settings.manual_override_warn_ratio:
+        return
+
+    write_audit(
+        db,
+        actor_id=actor.id,
+        action="MANUAL_OVERRIDE_THRESHOLD_EXCEEDED",
+        entity_type="session",
+        entity_id=session_id,
+        details={
+            "manual_count": manual_count,
+            "enrolled": enrolled,
+            "manual_ratio": round(ratio, 4),
+            "threshold": settings.manual_override_warn_ratio,
+        },
+        request=request,
+    )
+
+
+def record_manual_attendance(
+    db: Session,
+    payload: ManualAttendanceRequest,
+    *,
+    actor: User,
+    request: Request | None = None,
+    now: datetime | None = None,
+) -> ManualAttendanceResponse:
+    """Record faculty-verified attendance inside the frozen grace window.
+
+    The caller commits the transaction. The session row lock serializes manual
+    entries and check-ins for the same session on PostgreSQL, and the unique
+    ``(session_id, student_id)`` constraint remains the final duplicate guard.
+    """
+
+    server_now = as_aware_utc(now or utcnow())
+    record = get_session_record(db, payload.session_id)
+    attendance_session = record.attendance_session
+    _lock_session(db, attendance_session.id)
+
+    if attendance_session.faculty_id != actor.id:
+        raise AppError(
+            403,
+            "AUTH_FORBIDDEN",
+            "Only the faculty assigned to this class may record manual attendance.",
+        )
+
+    session_status = enum_value(attendance_session.status)
+    ends_at = as_aware_utc(attendance_session.ends_at)
+    grace_ends_at = ends_at + timedelta(minutes=settings.manual_grace_minutes)
+    if session_status != SessionStatus.OPEN.value:
+        raise AppError(
+            409,
+            "SESSION_NOT_OPEN",
+            "Manual attendance requires an open session.",
+            details={
+                "session_status": session_status,
+                "ends_at": ends_at.isoformat(),
+                "server_time": server_now.isoformat(),
+            },
+        )
+    if server_now > grace_ends_at:
+        raise AppError(
+            422,
+            "SESSION_WINDOW_CLOSED",
+            "The manual attendance window for this session has closed.",
+            details={
+                "session_status": session_status,
+                "ends_at": ends_at.isoformat(),
+                "grace_ends_at": grace_ends_at.isoformat(),
+                "grace_minutes": settings.manual_grace_minutes,
+                "server_time": server_now.isoformat(),
+            },
+        )
+
+    _get_student(db, payload.student_id)
+    if not _is_enrolled(db, record.course.id, payload.student_id):
+        raise AppError(
+            403,
+            "NOT_ENROLLED",
+            "The student is not actively enrolled in this class.",
+        )
+
+    existing = db.scalar(
+        select(Attendance).where(
+            Attendance.session_id == attendance_session.id,
+            Attendance.student_id == payload.student_id,
+        )
+    )
+    if existing is not None:
+        raise _duplicate_attendance_error(existing)
+
+    attendance = Attendance(
+        session_id=attendance_session.id,
+        student_id=payload.student_id,
+        attempt_id=None,
+        status=AttendanceStatus.MANUAL_VERIFIED,
+        method=AttendanceMethod.MANUAL,
+        verified_by=actor.id,
+        manual_reason_code=payload.reason_code,
+        manual_reason_note=payload.reason_note,
+        recorded_at=server_now,
+        updated_at=server_now,
+    )
+    db.add(attendance)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        existing = db.scalar(
+            select(Attendance).where(
+                Attendance.session_id == payload.session_id,
+                Attendance.student_id == payload.student_id,
+            )
+        )
+        if existing is not None:
+            raise _duplicate_attendance_error(existing) from exc
+        raise AppError(
+            409,
+            "CONFLICT",
+            "The manual attendance could not be recorded. Please retry.",
+        ) from exc
+
+    write_audit(
+        db,
+        actor_id=actor.id,
+        action="MANUAL_ATTENDANCE_CREATED",
+        entity_type="attendance",
+        entity_id=attendance.id,
+        details={
+            "session_id": str(attendance_session.id),
+            "student_id": str(payload.student_id),
+            "reason_code": payload.reason_code.value,
+            "reason_note": payload.reason_note,
+            "recorded_at": server_now.isoformat(),
+        },
+        request=request,
+    )
+    _write_manual_override_audit(db, actor=actor, record=record, request=request)
+
+    return ManualAttendanceResponse(
+        attendance_id=attendance.id,
+        status=AttendanceStatus.MANUAL_VERIFIED,
+        method=AttendanceMethod.MANUAL,
+        verified_by=actor.id,
+        manual_reason_code=payload.reason_code,
+        manual_reason_note=payload.reason_note,
+        recorded_at=server_now,
+    )
+
+
+def review_attendance(
+    db: Session,
+    attendance_id: uuid.UUID,
+    payload: AttendanceReviewRequest,
+    *,
+    actor: User,
+    request: Request | None = None,
+    now: datetime | None = None,
+) -> AttendanceReviewResponse:
+    """Approve or reject a flagged attendance row exactly once."""
+
+    server_now = as_aware_utc(now or utcnow())
+    statement = select(Attendance).where(Attendance.id == attendance_id)
+    if db.get_bind().dialect.name == "postgresql":
+        statement = statement.with_for_update()
+    attendance = db.scalar(statement)
+    if attendance is None:
+        raise AppError(404, "NOT_FOUND", "Attendance not found.")
+
+    record = get_session_record(db, attendance.session_id)
+    role = enum_value(actor.role)
+    if role == UserRole.FACULTY.value:
+        if record.attendance_session.faculty_id != actor.id:
+            raise AppError(
+                403,
+                "AUTH_FORBIDDEN",
+                "Only the assigned faculty member or an administrator may review this attendance.",
+            )
+    elif role != UserRole.ADMIN.value:
+        raise AppError(
+            403,
+            "AUTH_FORBIDDEN",
+            "Only the assigned faculty member or an administrator may review this attendance.",
+        )
+
+    previous_status = enum_value(attendance.status)
+    if previous_status != AttendanceStatus.FLAGGED_FOR_REVIEW.value:
+        raise AppError(
+            409,
+            "REVIEW_NOT_ALLOWED",
+            "Only attendance flagged for review can be approved or rejected.",
+            details={"attendance_status": previous_status},
+        )
+
+    approved = payload.decision == ReviewDecision.APPROVE
+    attendance.status = (
+        AttendanceStatus.MANUAL_VERIFIED if approved else AttendanceStatus.REJECTED
+    )
+    attendance.verified_by = actor.id
+    attendance.review_note = payload.reason
+    attendance.updated_at = server_now
+
+    write_audit(
+        db,
+        actor_id=actor.id,
+        action=(
+            "FLAGGED_ATTENDANCE_APPROVED"
+            if approved
+            else "FLAGGED_ATTENDANCE_REJECTED"
+        ),
+        entity_type="attendance",
+        entity_id=attendance.id,
+        details={
+            "session_id": str(attendance.session_id),
+            "student_id": str(attendance.student_id),
+            "previous_status": previous_status,
+            "decision": payload.decision.value,
+            "review_note": payload.reason,
+        },
+        request=request,
+    )
+
+    return AttendanceReviewResponse(
+        attendance_id=attendance.id,
+        status=attendance.status,
+        method=AttendanceMethod.GPS,
+        verified_by=actor.id,
+        review_note=payload.reason,
+        updated_at=server_now,
     )
 
 

@@ -278,6 +278,8 @@ log in again.
 | `POST /auth/refresh` | 30 attempts per minute per IP |
 | `POST /auth/change-password` | 5 attempts per hour per user |
 | `POST /attendance/check-in` | 10 attempts per minute per student |
+| `POST /attendance/manual` | 30 attempts per minute per faculty member |
+| `POST /attendance/{attendance_id}/review` | 30 attempts per minute per faculty/admin user |
 
 The MVP uses an in-process limiter. It is not shared across Render instances; this limitation
 must be stated in the report.
@@ -708,8 +710,10 @@ returns `409 IDEMPOTENCY_KEY_REUSED`. See
 
 ### `POST /attendance/manual`
 
-Faculty only. The faculty must be assigned to the session’s class. The session must be `OPEN`
-and `now() <= ends_at + 60 minutes`.
+Assigned faculty only. Administrators cannot record manual attendance. The faculty member must
+be assigned to the session’s class. The session must be `OPEN` and
+`now() <= ends_at + 60 minutes`. A closed session is rejected with `SESSION_NOT_OPEN` even if
+the wall-clock grace period has not expired.
 
 Request:
 
@@ -748,17 +752,25 @@ Response `201 Created`:
 
 Rules:
 
-- A student cannot call this endpoint; the role check is mandatory.
-- The student must be actively enrolled.
+- A student cannot call this endpoint; the role check is mandatory. An administrator receives
+  `403 AUTH_FORBIDDEN`; manual entry is an assigned-faculty action.
+- A missing session returns `404 NOT_FOUND`. A non-`OPEN` session returns `409 SESSION_NOT_OPEN`.
+  A request after the grace window returns `422 SESSION_WINDOW_CLOSED`.
+- The student must exist, be active and be actively enrolled.
 - If any attendance row already exists, return `409 DUPLICATE_ATTENDANCE`; do not overwrite.
-- If a `FLAGGED_FOR_REVIEW` row exists, use the review endpoint instead.
+  Details include the existing `attendance_id`, `attendance_status` and `method`. If a
+  `FLAGGED_FOR_REVIEW` row exists, the message directs the caller to the review endpoint.
+- `reason_code = OTHER` requires a non-blank note; otherwise the request fails validation.
 - The action writes an audit log with actor, session, student, reason and IP.
 - If the manual count for the session exceeds the configured ratio, add a
-  `MANUAL_OVERRIDE_THRESHOLD_EXCEEDED` audit event. Do not block the entry automatically.
+  `MANUAL_OVERRIDE_THRESHOLD_EXCEEDED` audit event. Do not block the entry automatically. The
+  ratio is `MANUAL_VERIFIED` rows with `method = MANUAL` divided by active enrolments; the default
+  threshold is `0.20`.
 
 ### `POST /attendance/{attendance_id}/review`
 
-Faculty assigned to the class reviews a `FLAGGED_FOR_REVIEW` record.
+The assigned faculty member reviews a `FLAGGED_FOR_REVIEW` record. Administrators may also
+review flagged records as an oversight function.
 
 Request:
 
@@ -794,11 +806,15 @@ Response `200 OK`:
 Rules:
 
 - Only a `FLAGGED_FOR_REVIEW` row can be reviewed. Any other status returns
-  `409 REVIEW_NOT_ALLOWED`.
+  `409 REVIEW_NOT_ALLOWED` with the current `attendance_status`.
+- PostgreSQL locks the attendance row `FOR UPDATE` and checks its status inside the lock, so the
+  first review decision wins.
 - Approval sets `MANUAL_VERIFIED`, preserves `method = GPS` and `attempt_id`, and requires a
   review note.
 - Rejection sets `REJECTED`, preserves `method = GPS` and `attempt_id`, and requires a review
   note. The row remains for audit and is final for that student/session.
+- A student receives `403 AUTH_FORBIDDEN`. An unassigned faculty member receives
+  `403 AUTH_FORBIDDEN`.
 - The action writes `FLAGGED_ATTENDANCE_APPROVED` or `FLAGGED_ATTENDANCE_REJECTED`.
 
 ### `GET /attendance/history`

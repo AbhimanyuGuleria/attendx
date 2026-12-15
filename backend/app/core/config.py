@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     refresh_rate_limit_per_minute: int = 30
     change_password_rate_limit_per_hour: int = 5
     check_in_rate_limit_per_minute: int = 10
+    manual_attendance_rate_limit_per_minute: int = 30
+    attendance_review_rate_limit_per_minute: int = 30
 
     # Request logging. Bodies, tokens and passwords are never logged.
     log_requests: bool = True

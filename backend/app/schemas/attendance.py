@@ -2,16 +2,23 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import (
     AttemptDecision,
     AttendanceMethod,
     AttendanceStatus,
+    ManualReasonCode,
     SessionStatus,
 )
+
+
+class ReviewDecision(StrEnum):
+    APPROVE = "APPROVE"
+    REJECT = "REJECT"
 
 
 class CheckInRequest(BaseModel):
@@ -48,6 +55,63 @@ class CheckInResponse(BaseModel):
     message: str
     reasons: list[str]
     idempotent_replay: bool
+
+
+class ManualAttendanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: uuid.UUID
+    student_id: uuid.UUID
+    reason_code: ManualReasonCode
+    reason_note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason_note")
+    @classmethod
+    def normalize_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+    @model_validator(mode="after")
+    def require_other_note(self) -> ManualAttendanceRequest:
+        if self.reason_code == ManualReasonCode.OTHER and not self.reason_note:
+            raise ValueError("reason_note is required when reason_code is OTHER.")
+        return self
+
+
+class ManualAttendanceResponse(BaseModel):
+    attendance_id: uuid.UUID
+    status: AttendanceStatus
+    method: AttendanceMethod
+    verified_by: uuid.UUID
+    manual_reason_code: ManualReasonCode
+    manual_reason_note: str | None
+    recorded_at: datetime
+
+
+class AttendanceReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: ReviewDecision
+    reason: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def normalize_reason(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("A review note is required.")
+        return stripped
+
+
+class AttendanceReviewResponse(BaseModel):
+    attendance_id: uuid.UUID
+    status: AttendanceStatus
+    method: AttendanceMethod
+    verified_by: uuid.UUID
+    review_note: str
+    updated_at: datetime
 
 
 class SessionAttendanceSession(BaseModel):

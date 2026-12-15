@@ -821,3 +821,104 @@ faculty attendance/attempt review endpoints.
 - The live check-in smoke test was rerun on the current code after adding the request-ID advisory
   lock. It passed and cleaned up all temporary sessions, classes, geofences, attendance and
   attempts; the append-only triggers were re-enabled and verified.
+
+## Session 8 — 15 December 2026
+
+### Objective
+
+Complete the Phase 3 attendance slice: faculty manual attendance inside the frozen grace window
+and one-time faculty/admin review of flagged GPS attendance, with audit evidence and duplicate
+protection.
+
+### Completed
+
+- Added `POST /api/v1/attendance/manual`, restricted to the faculty member assigned to the
+  session’s class; administrators cannot create manual attendance.
+- Enforced the frozen manual window: the session must be `OPEN` and the server time must be no
+  later than `ends_at + MANUAL_GRACE_MINUTES` (default 60).
+- Validated that the student exists, is active and has an `ACTIVE` enrolment.
+- Added `409 DUPLICATE_ATTENDANCE` protection with the existing attendance ID, status and method;
+  a flagged row directs the caller to the review endpoint.
+- Created `MANUAL_VERIFIED` / `MANUAL` rows with no attempt, the verifying faculty member, reason
+  code/note and server timestamps.
+- Added `MANUAL_ATTENDANCE_CREATED` audit evidence.
+- Added `MANUAL_OVERRIDE_THRESHOLD_EXCEEDED` warnings using manual rows divided by active
+  enrolments, with a default ratio of `0.20`.
+- Added `POST /api/v1/attendance/{attendance_id}/review` for assigned faculty and administrators.
+- Locked the attendance row `FOR UPDATE` on PostgreSQL and allowed only
+  `FLAGGED_FOR_REVIEW` rows to be reviewed.
+- Approval sets `MANUAL_VERIFIED` while preserving `method = GPS` and `attempt_id`; rejection sets
+  `REJECTED` with the same evidence preserved. Both require a review note and are final.
+- Added `FLAGGED_ATTENDANCE_APPROVED` and `FLAGGED_ATTENDANCE_REJECTED` audit evidence.
+- Added manual/review rate limits and environment defaults.
+- Added eight tests in `tests/test_manual_attendance.py`; 85 tests now pass.
+- Added `docs/12_PHASE3_MANUAL_REVIEW.md`; updated the API contract, database design,
+  architecture notes, README, `.env.example` and this log.
+
+### Verification results
+
+| Check | Result |
+|---|---|
+| `ruff check app tests` | clean |
+| Manual/review tests | 8 passed |
+| Full `pytest` | 85 passed |
+| `alembic check` (live) | no new upgrade operations detected |
+| Live manual attendance | `201`, `MANUAL_VERIFIED`, `MANUAL`, no attempt |
+| Live duplicate manual | `409 DUPLICATE_ATTENDANCE` |
+| Live flagged check-ins | Two `202 FLAGGED_FOR_REVIEW` check-ins |
+| Live approval | `200`, `MANUAL_VERIFIED`, `method = GPS`, attempt preserved |
+| Live rejection | `200`, `REJECTED`, `method = GPS`, attempt preserved |
+| Live second review | `409 REVIEW_NOT_ALLOWED` |
+| Live roster | `enrolled=3`, `manual_verified=2`, `flagged=0`, `absent=1` |
+| Live attempts | Two flagged attempts, both `distance_source=postgis` |
+| Live manual after close | `409 SESSION_NOT_OPEN` |
+| Live override warning | `MANUAL_OVERRIDE_THRESHOLD_EXCEEDED`, ratio `0.3333` |
+| Cleanup | Zero smoke sessions/classes/geofences/attendance/attempts; smoke users inactive and device-free; append-only triggers enabled |
+
+### Errors encountered and resolved
+
+- The first review access test compared the JSON `verified_by` string with a `User` object; the
+  assertion now uses `str(admin.id)`.
+- The live override audit event is attached to the session entity, so the attendance-ID audit
+  query did not include it. It was verified separately by querying the session’s
+  `MANUAL_OVERRIDE_THRESHOLD_EXCEEDED` event; the event contained `manual_count=1`,
+  `enrolled=3`, `manual_ratio=0.3333` and `threshold=0.2`.
+
+### Decisions recorded
+
+- Manual attendance is an assigned-faculty action only. Administrators can review flagged rows as
+  oversight but cannot create manual attendance, matching the role matrix.
+- Manual attendance and check-in share the session row lock; review locks the attendance row. The
+  unique constraints remain the final database guards.
+- The 60-minute grace window is measured from `ends_at` while the session is still `OPEN`. A
+  closed session is rejected even if the wall-clock grace period has not expired.
+- The override ratio uses `MANUAL_VERIFIED` rows with `method = MANUAL` divided by active
+  enrolments. The warning is advisory and never blocks the entry.
+- A review decision is terminal. A second review returns `REVIEW_NOT_ALLOWED` with the current
+  status.
+- No new migration was needed; the existing attendance state machine and constraints already
+  supported manual and reviewed attendance.
+- No physical Android phone is available, so no real-world GPS, manual-presence or
+  mock-detection claim is made.
+
+### Next steps
+
+1. Build the combined browser/Android dashboards against the implemented APIs.
+2. Add student attendance history, session reports and CSV export.
+3. Add the Capacitor Android shell and native location plugin.
+4. Hand the APK and physical-device test plan to the collaborator.
+5. Keep field GPS accuracy and mock-detection results open until a real phone is used.
+
+### Completion checklist for Session 8
+
+- [x] Manual attendance within the 60-minute grace window implemented
+- [x] Duplicate protection and manual reason validation implemented
+- [x] Flagged-attendance approval and rejection implemented
+- [x] Assigned-faculty and admin oversight access rules implemented
+- [x] PostgreSQL row locks and final-state rules implemented
+- [x] Manual, override-warning and review audit events implemented
+- [x] Eight manual/review tests added; 85 total passing
+- [x] Ruff clean and `alembic check` clean
+- [x] Live Supabase/PostGIS manual/review smoke test passed and operational data removed
+- [x] README, API contract, database notes and Phase 3 manual/review documentation updated
+- [ ] Manual/review commit pushed and CI verified

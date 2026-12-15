@@ -573,7 +573,8 @@ Student check-in is allowed only when `status = 'OPEN'` and
 `now() BETWEEN starts_at AND ends_at`.
 
 Manual attendance is allowed only when `status = 'OPEN'` and
-`now() <= ends_at + interval '60 minutes'`.
+`now() <= ends_at + interval '60 minutes'`, by the faculty member assigned to the class.
+Administrators cannot create manual attendance; they may review flagged rows as oversight.
 
 ### Attendance
 
@@ -661,7 +662,7 @@ experiments.
 | `IMPOSSIBLE_TRAVEL_WINDOW_S` | 1800 | Ignore attempts older than 30 minutes for movement checks |
 | `MAX_ACTIVE_DEVICES` | 2 | Device-binding policy |
 | `MANUAL_GRACE_MINUTES` | 60 | Manual entry allowed after `ends_at` while open; used by the next manual-attendance slice |
-| `MANUAL_OVERRIDE_WARN_RATIO` | 0.20 | Warn if manual entries exceed 20% of a session |
+| `MANUAL_OVERRIDE_WARN_RATIO` | 0.20 | Warn if manual entries exceed 20% of a session; the denominator is active enrolments |
 
 ### Decision matrix
 
