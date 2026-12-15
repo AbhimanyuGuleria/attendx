@@ -921,4 +921,9 @@ protection.
 - [x] Ruff clean and `alembic check` clean
 - [x] Live Supabase/PostGIS manual/review smoke test passed and operational data removed
 - [x] README, API contract, database notes and Phase 3 manual/review documentation updated
-- [ ] Manual/review commit pushed and CI verified
+- [x] Manual/review commit pushed and CI verified (run `49508709486`)
+
+### Follow-up after commit `514964f`
+
+- GitHub Actions run `49508709486` passed the backend `ruff`/`pytest`, frontend `lint`/`build`
+  and PostGIS migration drift jobs.
