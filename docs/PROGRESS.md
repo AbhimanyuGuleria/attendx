@@ -1010,5 +1010,14 @@ suspicious attempts, and audit-log reads/UI — ready for physical-device handov
 - [x] 90 backend tests passing; Ruff and Alembic checks clean
 - [x] Frontend lint/build clean and Android APK rebuilt with latest assets
 - [x] Documentation updated
-- [ ] Session 9 commit pushed and CI verified
+- [x] Session 9 commits pushed and CI verified (run `49520952423`)
 - [ ] Physical Android validation by collaborator
+
+### Follow-up after commits `ba9d711`, `111c5a9` and `33ee59f`
+
+- GitHub Actions run `49519837637` exposed an unavailable `platforms;android-37` package name.
+- The project now uses compileSdk 37 (package `platforms;android-37.0`) with explicit targetSdk 36.
+- Run `49520636716` then exposed that the Capacitor CLI requires Node 24+; the Android CI job now
+  uses Node 24.
+- Final CI run `49520952423` passed backend tests, migration drift, frontend build and Android
+  debug APK jobs.

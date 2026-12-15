@@ -113,6 +113,7 @@ frontend/
 | Live API smoke | health/login 200; history, admin overview, suspicious attempts and audit logs returned 200; student-summary correctly returned 403 for an administrator |
 | Android debug build | `assembleDebug` succeeded |
 | APK inspection | package `dev.attendx.app`, minSdk 26, targetSdk 36; permissions are Internet + foreground coarse/fine location |
+| GitHub Actions | Run `49520952423` passed backend, migration, frontend and Android APK jobs |
 | Physical GPS/manual field test | **pending collaborator phone** |
 
 No database migration was required; the existing tables, constraints and audit model already supported
