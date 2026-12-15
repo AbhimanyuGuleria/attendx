@@ -594,14 +594,19 @@ FLAGGED_FOR_REVIEW --reject---> REJECTED
    for a session.
 3. A rejected attempt does not insert into `attendance`, so the student may try again while
    the session is open.
-4. A flagged attempt inserts a `FLAGGED_FOR_REVIEW` row. Further check-ins return `409` until
-   review or session close.
-5. Check-in uses a transaction with `SELECT ... FOR UPDATE` on the session row, then checks
+4. A flagged attempt inserts a `FLAGGED_FOR_REVIEW` row. Further check-ins for that
+   student/session return `409 DUPLICATE_ATTENDANCE`; a reviewed rejection is final for that
+   session.
+5. On PostgreSQL, check-in takes a transaction-scoped advisory lock derived from `request_id`
+   before loading and locking the session row. This serializes retries of the same idempotency
+   key even when they name different sessions. The unique constraint on
+   `attendance_attempts.request_id` remains the final database guard.
+6. Check-in uses a transaction with `SELECT ... FOR UPDATE` on the session row, then checks
    for an existing attendance row, inserts the attempt, and inserts attendance if needed.
-6. If two accepted attempts race, the unique constraint is the final safety net. The service
+7. If two accepted attempts race, the unique constraint is the final safety net. The service
    catches the integrity error and returns the existing record.
-7. Manual attendance uses the same session lock and returns `409` if any attendance row exists.
-8. Review uses `SELECT ... FOR UPDATE` on the attendance row and only accepts a row whose
+8. Manual attendance uses the same session lock and returns `409` if any attendance row exists.
+9. Review uses `SELECT ... FOR UPDATE` on the attendance row and only accepts a row whose
    current status is `FLAGGED_FOR_REVIEW`.
 
 ## 8. Geospatial queries
@@ -635,7 +640,9 @@ classic bug that puts the geofence in the ocean.
 
 The API computes Haversine distance in Python as well, for logging, unit tests without a
 database, and a human-readable response. The PostGIS value is authoritative. If the two values
-differ by more than a small tolerance, fail closed and log the mismatch.
+differ by more than a small tolerance, fail closed and log the mismatch. The implemented
+check-in uses `ST_Distance` against the session snapshot so it can return the distance; the
+`ST_DWithin` predicate above expresses the equivalent inside/outside test.
 
 ## 9. Validation thresholds and decision matrix
 
@@ -647,12 +654,13 @@ experiments.
 | `GEOFENCE_RADIUS_M` | 30 | Default radius for new geofences |
 | `VERIFIED_ACCURACY_M` | 30 | Accuracy required for automatic verification |
 | `MAX_ACCURACY_M` | 50 | Above this, reject as too imprecise |
-| `VERIFIED_LOCATION_AGE_S` | 60 | Fresher than this for automatic verification |
+| `VERIFIED_LOCATION_AGE_S` | 60 | Reserved for a future fresh-location soft rule; check-in currently uses the hard `MAX_LOCATION_AGE_S` gate |
 | `MAX_LOCATION_AGE_S` | 120 | Older than this, reject as stale |
 | `FUTURE_TOLERANCE_S` | 5 | Clock skew allowed before rejecting a future timestamp |
 | `IMPOSSIBLE_SPEED_MPS` | 55 | Around 200 km/h; flag movement above this |
+| `IMPOSSIBLE_TRAVEL_WINDOW_S` | 1800 | Ignore attempts older than 30 minutes for movement checks |
 | `MAX_ACTIVE_DEVICES` | 2 | Device-binding policy |
-| `MANUAL_GRACE_MINUTES` | 60 | Manual entry allowed after `ends_at` while open |
+| `MANUAL_GRACE_MINUTES` | 60 | Manual entry allowed after `ends_at` while open; used by the next manual-attendance slice |
 | `MANUAL_OVERRIDE_WARN_RATIO` | 0.20 | Warn if manual entries exceed 20% of a session |
 
 ### Decision matrix
@@ -692,7 +700,11 @@ bypassed by a modified client. The research must measure both false accepts and 
 - `DEVELOPER_OPTIONS_ENABLED`: +10
 - `IMPOSSIBLE_MOVEMENT`: +30
 - `STALE_LOCATION`: +40
+- `FUTURE_LOCATION`: +40
 - `OUTSIDE_GEOFENCE`: +50
+- `MOCK_LOCATION_DETECTED`: +50
+- `SESSION_WINDOW_CLOSED`: +10
+- `DUPLICATE_ATTENDANCE`: 0 (conflict evidence, not a risk decision)
 
 Cap at 100. A hard reject also stores `decision = REJECTED` and a non-empty `reasons` array.
 

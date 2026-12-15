@@ -14,7 +14,8 @@ from app.api.deps import (
     require_roles,
 )
 from app.db.session import get_db
-from app.models.enums import SessionStatus, UserRole
+from app.models.enums import AttemptDecision, SessionStatus, UserRole
+from app.schemas.attendance import SessionAttemptItem, SessionAttendanceResponse
 from app.schemas.common import Page
 from app.schemas.sessions import (
     ActiveSessionItem,
@@ -22,6 +23,11 @@ from app.schemas.sessions import (
     SessionCreateRequest,
     SessionFacultyBrief,
     SessionItem,
+)
+from app.services.attendance import (
+    get_session_attendance,
+    get_session_for_faculty_admin,
+    list_session_attempts,
 )
 from app.services.sessions import (
     ActiveSessionRecord,
@@ -164,6 +170,51 @@ def get_session_endpoint(
 ) -> SessionItem:
     record = get_session_with_access(db, session_id, actor=context.user)
     return _item(record)
+
+
+@router.get(
+    "/{session_id}/attendance",
+    response_model=SessionAttendanceResponse,
+    summary="List session attendance for faculty review",
+)
+def get_session_attendance_endpoint(
+    session_id: uuid.UUID,
+    context: AuthContext = Depends(require_roles(UserRole.FACULTY, UserRole.ADMIN)),
+    db: Session = Depends(get_db),
+) -> SessionAttendanceResponse:
+    record = get_session_for_faculty_admin(db, session_id, actor=context.user)
+    return get_session_attendance(db, record)
+
+
+@router.get(
+    "/{session_id}/attempts",
+    response_model=Page[SessionAttemptItem],
+    summary="List all check-in attempts for a session",
+)
+def list_session_attempts_endpoint(
+    session_id: uuid.UUID,
+    decision: AttemptDecision | None = Query(default=None),
+    student_id: uuid.UUID | None = Query(default=None),
+    pagination: PaginationParams = Depends(),
+    context: AuthContext = Depends(require_roles(UserRole.FACULTY, UserRole.ADMIN)),
+    db: Session = Depends(get_db),
+) -> Page[SessionAttemptItem]:
+    record = get_session_for_faculty_admin(db, session_id, actor=context.user)
+    items, total = list_session_attempts(
+        db,
+        session_id=record.attendance_session.id,
+        decision=decision,
+        student_id=student_id,
+        offset=(pagination.page - 1) * pagination.page_size,
+        limit=pagination.page_size,
+    )
+    return Page[SessionAttemptItem](
+        items=items,
+        page=pagination.page,
+        page_size=pagination.page_size,
+        total=total,
+        total_pages=page_count(total, pagination.page_size),
+    )
 
 
 @router.post(

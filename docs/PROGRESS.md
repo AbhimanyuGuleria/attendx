@@ -707,3 +707,109 @@ GPS capture remains an Android-app capability.
 - [x] Live Supabase/PostGIS smoke test passed and operational test data removed
 - [x] README, API contract and Phase 3 sessions documentation updated
 - [x] Sessions commit pushed and CI verified (run `49313451728`)
+
+## Session 7 — 15 December 2026
+
+### Objective
+
+Complete the Phase 3 GPS check-in slice: device-bound student check-in, PostGIS-authoritative
+distance, the risk decision engine, append-only attempt evidence, final attendance creation and
+faculty attendance/attempt review endpoints.
+
+### Completed
+
+- Added `app/services/geo.py` with PostGIS `ST_Distance` against the session geography
+  snapshot, a Haversine cross-check, coordinate-order protection and fail-closed mismatch
+  handling.
+- Added `app/schemas/attendance.py` and `app/services/attendance.py` with the check-in request,
+  decision matrix, persistence and faculty review views.
+- Added `app/api/routes/attendance.py`; registered `/api/v1/attendance`.
+- Enforced student-only check-in with an active device, a matching token `dev` claim and the
+  `X-Installation-Id` header.
+- Implemented canonical payload hashing and request-ID idempotency, including replay and
+  `409 IDEMPOTENCY_KEY_REUSED`.
+- Added a PostgreSQL transaction-scoped advisory lock on the request ID before the session
+  `FOR UPDATE` lock, closing the cross-session retry race.
+- Implemented hard rejections for session-window closure, duplicates, stale/future locations,
+  poor accuracy, outside-geofence and mock location.
+- Implemented soft flags for boundary uncertainty, 30–50 m accuracy, mock app-op, developer
+  options and impossible movement.
+- Persisted every business-level attempt; accepted attempts create `GPS_VERIFIED`, flagged
+  attempts create `FLAGGED_FOR_REVIEW`, and rejected attempts create no attendance row.
+- Added `GET /sessions/{session_id}/attendance` with roster and counts.
+- Added `GET /sessions/{session_id}/attempts` with decision/student filters and pagination.
+- Added `GPS_CHECK_IN_ACCEPTED`, `GPS_CHECK_IN_FLAGGED` and `GPS_CHECK_IN_REJECTED` audit events.
+- Added 14 check-in tests, including the pure threshold evaluator and cross-session request-ID
+  reuse.
+- Extended `.env.example` with the check-in rate limit and attendance policy defaults.
+- Added `docs/11_PHASE3_CHECKIN.md`; updated the API contract, database design notes, README and
+  this log.
+
+### Verification results
+
+| Check | Result |
+|---|---|
+| `ruff check app tests` | clean |
+| Check-in tests | 14 passed |
+| Full `pytest` | 77 passed |
+| `alembic check` (live) | no new upgrade operations detected |
+| Live accepted check-in | `201`, `GPS_VERIFIED`, PostGIS distance `0.000 m` |
+| Live idempotent replay | Same attempt and attendance, `idempotent_replay: true` |
+| Live duplicate check-in | `409 DUPLICATE_ATTENDANCE` |
+| Live outside check-in | `422 OUTSIDE_GEOFENCE`, distance `1106.3 m` |
+| Live attendance view | `enrolled=2`, `gps_verified=1`, `absent=1` |
+| Live attempts view | Three attempts; accepted attempt used `distance_source=postgis` |
+| Live database evidence | 64-character payload hash and PostGIS signals present |
+| Cleanup | Zero sessions/classes/geofences/attendance/attempts; smoke users deactivated |
+
+### Errors encountered and resolved
+
+- Starlette 1.10 uses `httpx2` for its test client; the live smoke script initially imported
+  `httpx`. The script now prefers `httpx2`.
+- The first cleanup attempt was blocked by the append-only trigger on `attendance_attempts`.
+  Cleanup now disables that trigger only for the test session, deletes in dependency order,
+  re-enables it and verifies both append-only triggers are active.
+- `_movement_speed()` returned a speed but did not store it in `signals`; the signal now includes
+  `speed_mps`.
+- A 35 m accuracy at the centre truthfully produced both `POOR_GPS_ACCURACY` and
+  `BOUNDARY_UNCERTAINTY`; tests were corrected. Boundary uncertainty is suppressed only for a
+  hard accuracy rejection or a hard-outside point.
+- A same-`request_id` race across different sessions could pass the idempotency lookup before
+  either transaction committed. The request-ID advisory lock closes this gap; the unique
+  constraint remains the final guard.
+- Smoke scripts run from outside `backend/` need `PYTHONPATH=I:\GPS_Attendance\backend` to
+  import the application package.
+
+### Decisions recorded
+
+- Check-in is risk-based evidence, not proof of physical presence. Client-supplied GPS and mock
+  signals can be spoofed.
+- A rejected attempt is retryable; a flagged attempt creates a final attendance row, further
+  check-ins return `409`, and review is final for that student/session.
+- The server never falls back to Haversine when PostGIS fails or disagrees; it fails closed.
+- The per-session row lock is retained for attendance uniqueness and attempt ordering. The
+  request-ID advisory lock handles cross-session idempotency races.
+- No new migration was needed; the existing tables and constraints remain the source of truth.
+- No physical Android phone is available, so no real-world GPS or mock-detection claim is made.
+
+### Next steps
+
+1. Implement manual attendance within the 60-minute grace window.
+2. Implement faculty review of `FLAGGED_FOR_REVIEW` attendance.
+3. Build the combined browser/Android dashboards against the implemented APIs.
+4. Add the Capacitor Android shell and native location plugin.
+5. Continue to defer real-world evaluation claims until a physical phone is used.
+
+### Completion checklist for Session 7
+
+- [x] Device-bound GPS check-in implemented
+- [x] PostGIS distance and Haversine cross-check implemented
+- [x] Hard/soft decision matrix and risk score implemented
+- [x] Idempotency and cross-session concurrency guard implemented
+- [x] Append-only attempts and final attendance implemented
+- [x] Faculty attendance/attempt review endpoints implemented
+- [x] 14 check-in tests added; 77 total passing
+- [x] Ruff clean and `alembic check` clean
+- [x] Live Supabase/PostGIS smoke test passed and test data removed
+- [x] README, API contract, database notes and Phase 3 check-in documentation updated
+- [ ] Check-in commit pushed and CI verified

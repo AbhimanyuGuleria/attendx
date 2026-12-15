@@ -277,6 +277,7 @@ log in again.
 | `POST /auth/register` | 5 attempts per hour per IP |
 | `POST /auth/refresh` | 30 attempts per minute per IP |
 | `POST /auth/change-password` | 5 attempts per hour per user |
+| `POST /attendance/check-in` | 10 attempts per minute per student |
 
 The MVP uses an in-process limiter. It is not shared across Render instances; this limitation
 must be stated in the report.
@@ -543,7 +544,7 @@ Active-session response item:
 `my_attendance_status` is one of `GPS_VERIFIED`, `MANUAL_VERIFIED`, `FLAGGED_FOR_REVIEW`,
 `REJECTED` or `null`. It is included for students and omitted or null for faculty.
 
-Implementation addendum (Phase 3, Part 3): session creation is faculty-only for an actively
+Implementation addendum (Phase 3, Parts 3–4): session creation is faculty-only for an actively
 assigned class (`409 CLASS_INACTIVE` otherwise) whose geofence is still active
 (`422 GEOFENCE_INVALID`); `geofence_id` remains an extra-field rejection, `title` blanks become
 `null`, naive datetimes are interpreted as UTC, and overlapping non-cancelled sessions for the
@@ -555,9 +556,10 @@ session per class) and `409 SESSION_HAS_ATTENDANCE` when cancelling an open sess
 page of active items with one shared `server_time`; students see only actively enrolled active
 classes and receive their attendance status, faculty see assigned sessions with a null status,
 and administrators receive `403`. Session detail is available to admins, the assigned faculty
-member and actively enrolled students. The attendance/attempts list endpoints are deferred to
-the check-in and manual-attendance slices. See
-[`10_PHASE3_SESSIONS.md`](10_PHASE3_SESSIONS.md).
+member and actively enrolled students. The attendance and attempts list endpoints are now
+implemented for administrators and the assigned faculty member; see below. See
+[`10_PHASE3_SESSIONS.md`](10_PHASE3_SESSIONS.md) and
+[`11_PHASE3_CHECKIN.md`](11_PHASE3_CHECKIN.md).
 
 ## 6. Attendance
 
@@ -685,6 +687,24 @@ Decision order:
 
 Unauthenticated, wrong-role, not-enrolled, missing-session and unbound-device requests do not
 create an attempt. A rejected attempt inside a valid session does create evidence.
+
+Implementation addendum (Phase 3, Part 4): the server computes the distance with PostGIS
+`ST_Distance` between the session snapshot geography and the submitted point. A Python Haversine
+value is always computed as a cross-check; a mismatch beyond the configured tolerance fails
+closed with `503 DATABASE_UNAVAILABLE` instead of trusting either value. PostgreSQL takes a
+transaction-scoped advisory lock on the request ID and locks the session row `FOR UPDATE`, then
+checks idempotency and existing attendance; the unique constraints on
+`attendance_attempts.request_id` and `attendance(session_id, student_id)` remain the final
+guards. Every business-level rejection inside a valid session commits an append-only
+`attendance_attempts` row and no attendance row, so the student may retry. An accepted attempt
+creates `GPS_VERIFIED`; a flagged attempt creates `FLAGGED_FOR_REVIEW`. Rejection details include
+`attempt_id`, `distance_m`, `radius_m`, `reasons` and `idempotent_replay`;
+`SESSION_WINDOW_CLOSED` also returns `session_status`, `starts_at`, `ends_at` and `server_time`,
+while `DUPLICATE_ATTENDANCE` also returns the existing `attendance_id` and
+`attendance_status`. Retrying a rejected request with the same canonical payload returns its
+original status with `idempotent_replay: true`; reusing its request ID with a different payload
+returns `409 IDEMPOTENCY_KEY_REUSED`. See
+[`11_PHASE3_CHECKIN.md`](11_PHASE3_CHECKIN.md).
 
 ### `POST /attendance/manual`
 
@@ -844,7 +864,67 @@ Response `200 OK`:
 }
 ```
 
-Absent students are enrolled students with no attendance row or with `REJECTED` status.
+Absent students are enrolled students with no attendance row or with `REJECTED` status. The
+counts cover the session’s current `ACTIVE` enrolments; a dropped enrolment disappears from the
+roster while its historical attendance and attempt evidence remain.
+
+### `GET /sessions/{session_id}/attempts`
+
+Administrator or the session’s assigned faculty member only. Returns the append-only check-in
+evidence for the session, including rejected attempts, newest submission first. Other faculty
+and students receive `403 AUTH_FORBIDDEN`; a missing session returns `404 NOT_FOUND`.
+
+Query parameters:
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `decision` | `ACCEPTED`, `FLAGGED`, `REJECTED` | Filter by outcome |
+| `student_id` | UUID | Filter to one student |
+| `page` | integer | Default 1 |
+| `page_size` | integer | Default 20, maximum 100 |
+
+Invalid filters or pagination values return `422 VALIDATION_ERROR`.
+
+Response `200 OK`:
+
+```json
+{
+  "items": [
+    {
+      "attempt_id": "...",
+      "student": {
+        "id": "...",
+        "roll_number": "CS22-041",
+        "full_name": "Asha Sharma"
+      },
+      "device_id": "...",
+      "decision": "REJECTED",
+      "reasons": ["OUTSIDE_GEOFENCE"],
+      "risk_score": 50,
+      "distance_m": 63.4,
+      "accuracy_m": 12.4,
+      "latitude": 12.982,
+      "longitude": 77.594562,
+      "location_timestamp": "2026-12-14T09:07:02Z",
+      "submitted_at": "2026-12-14T09:07:03Z",
+      "signals": {
+        "distance_source": "postgis",
+        "radius_m": 30,
+        "rules": ["OUTSIDE_GEOFENCE"]
+      }
+    }
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total": 1,
+  "total_pages": 1
+}
+```
+
+`signals` is raw server-side evidence such as the provider, mock flags, location age, distance
+source and movement data. It is returned for faculty review and must not be treated by clients
+as a trusted decision. A session-window rejection stores `distance_m: null` because no distance
+is evaluated. Idempotent replays return the original result and do not create a second attempt.
 
 ### `GET /attendance/me/summary`
 

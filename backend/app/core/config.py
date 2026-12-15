@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     register_rate_limit_per_hour: int = 5
     refresh_rate_limit_per_minute: int = 30
     change_password_rate_limit_per_hour: int = 5
+    check_in_rate_limit_per_minute: int = 10
 
     # Request logging. Bodies, tokens and passwords are never logged.
     log_requests: bool = True
@@ -59,6 +60,7 @@ class Settings(BaseSettings):
     max_location_age_s: int = 120
     future_tolerance_s: int = 5
     impossible_speed_mps: float = 55.0
+    impossible_travel_window_s: int = 1800
     manual_override_warn_ratio: float = 0.20
 
     # Local admin seed. Never commit real values.

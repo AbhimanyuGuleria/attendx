@@ -10,10 +10,10 @@ can manually verify a student when a phone is unavailable, with a reason and an 
 
 ![AttendX landing page](docs/assets/frontend-home.png)
 
-> **Status:** Phase 3 in progress — geofences, classes/enrolments and faculty sessions are
-> implemented and verified on 14 December 2026. Phase 2 database, authentication and RBAC
-> remain live. The API passes 63 automated tests. GPS check-in, the Android app, dashboards
-> and reports are the next slices.
+> **Status:** Phase 3 in progress — geofences, classes/enrolments, faculty sessions and
+> device-bound GPS check-in are implemented and verified on 15 December 2026. Phase 2 database,
+> authentication and RBAC remain live. The API passes 77 automated tests. Manual attendance,
+> review, dashboards, reports and the Android app are the next slices.
 >
 > **Repository:** <https://github.com/AbhimanyuGuleria/attendx>
 >
@@ -33,8 +33,9 @@ can manually verify a student when a phone is unavailable, with a reason and an 
 | Auth | FastAPI-issued JWT + Argon2id + RBAC (implemented) | Authentication, roles and server-side authorization |
 | Deployment | Vercel + Render + Supabase (planned) | Frontend, backend and managed database |
 
-PostGIS `ST_DWithin` will be the authoritative geofence check. A Python Haversine helper is
-planned for explanation and unit tests, not as a second source of truth.
+PostGIS `ST_Distance` from the session’s geofence snapshot is the authoritative geofence check.
+A Python Haversine value is always computed and compared; a mismatch fails closed rather than
+silently accepting either value.
 
 ## Repository layout
 
@@ -53,6 +54,7 @@ GPS_Attendance/
 │  ├─ 08_PHASE3_GEOFENCES.md
 │  ├─ 09_PHASE3_CLASSES_ENROLLMENTS.md
 │  ├─ 10_PHASE3_SESSIONS.md
+│  ├─ 11_PHASE3_CHECKIN.md
 │  ├─ PROGRESS.md
 │  └─ assets/
 ├─ backend/
@@ -61,7 +63,7 @@ GPS_Attendance/
 │  ├─ app/
 │  │  ├─ api/
 │  │  │  ├─ deps.py
-│  │  │  └─ routes/{auth,classes,devices,geofences,health,sessions,users}.py
+│  │  │  └─ routes/{attendance,auth,classes,devices,geofences,health,sessions,users}.py
 │  │  ├─ cli/seed_admin.py
 │  │  ├─ core/
 │  │  ├─ db/
@@ -114,11 +116,13 @@ The seed command is idempotent and refuses to overwrite an existing account. Rem
 
 The implemented API covers student registration, device-bound login, refresh rotation, logout,
 password change, `/auth/me`, admin user management, device management, geofence management,
-classes, enrolments and faculty sessions. See the [API contract](docs/03_API_CONTRACT.md), the
+classes, enrolments, faculty sessions, device-bound GPS check-in, session attendance and
+attempt review. See the [API contract](docs/03_API_CONTRACT.md), the
 [Phase 2 implementation record](docs/07_PHASE2_AUTH.md), the
 [Phase 3 geofence record](docs/08_PHASE3_GEOFENCES.md), the
-[Phase 3 classes record](docs/09_PHASE3_CLASSES_ENROLLMENTS.md) and the
-[Phase 3 sessions record](docs/10_PHASE3_SESSIONS.md).
+[Phase 3 classes record](docs/09_PHASE3_CLASSES_ENROLLMENTS.md), the
+[Phase 3 sessions record](docs/10_PHASE3_SESSIONS.md) and the
+[Phase 3 check-in record](docs/11_PHASE3_CHECKIN.md).
 
 ### 2. Frontend
 
@@ -156,7 +160,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 
 | Check | Result |
 |---|---|
-| Backend tests | 63 passed |
+| Backend tests | 77 passed |
 | Backend lint | `ruff check .` clean |
 | Database migration | `0001_initial` applied to Supabase; 10 tables, 7 enums, RLS, append-only triggers |
 | Alembic drift check | No new upgrade operations detected |
@@ -166,6 +170,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1
 | Live geofences | Create, get, patch, list and deactivate succeeded against Supabase |
 | Live classes/enrolments | Create class, bulk enrol, faculty/student visibility, roster and drop succeeded against Supabase |
 | Live sessions | Create with PostGIS snapshot, open, student/faculty active lists, detail and close succeeded against Supabase |
+| Live check-in | Device-bound accepted, idempotent replay, duplicate `409`, outside `422`, faculty attendance/attempts views and PostGIS distance succeeded against Supabase |
 | API health | `200 OK` with status, service, version, environment and UTC time |
 | CORS | `Access-Control-Allow-Origin: http://127.0.0.1:3000` |
 | Frontend lint | clean |
@@ -203,6 +208,7 @@ test APK builds on a real device and field research must not be claimed until on
 - [Phase 3 geofence management](docs/08_PHASE3_GEOFENCES.md)
 - [Phase 3 classes and enrolments](docs/09_PHASE3_CLASSES_ENROLLMENTS.md)
 - [Phase 3 faculty sessions](docs/10_PHASE3_SESSIONS.md)
+- [Phase 3 GPS check-in](docs/11_PHASE3_CHECKIN.md)
 - [Progress record](docs/PROGRESS.md)
 
 ## Roadmap
@@ -210,7 +216,7 @@ test APK builds on a real device and field research must not be claimed until on
 - [x] Phase 0 — toolchain, documentation and scaffold
 - [x] Phase 1 — freeze database/API design
 - [x] Phase 2 — schema, migrations, authentication and RBAC
-- [ ] Phase 3 — geofences, classes/enrolments and sessions done; GPS check-in validation in progress
+- [ ] Phase 3 — geofences, classes/enrolments, sessions and GPS check-in done; manual attendance/review next
 - [ ] Phase 4 — Capacitor Android app and native location plugin
 - [ ] Phase 5 — faculty/admin dashboards and manual attendance
 - [ ] Phase 6 — reports, audit review and administration

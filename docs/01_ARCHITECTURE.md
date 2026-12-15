@@ -105,7 +105,7 @@ phone can reach the local API through `adb reverse` or a LAN address during deve
 | FastAPI | REST API and validation engine | Typed, fast, excellent OpenAPI docs and testability |
 | Pydantic | Request/response validation | Rejects malformed or impossible input before business logic |
 | SQLAlchemy 2.0 + Alembic | ORM and migrations | Reproducible schema changes and safe queries |
-| PostgreSQL + PostGIS | Relational data and geospatial checks | Mature transactions, constraints, indexes and `ST_DWithin` |
+| PostgreSQL + PostGIS | Relational data and geospatial checks | Mature transactions, constraints, indexes and `ST_Distance`/`ST_DWithin` |
 | JWT + Argon2id | Authentication and password hashing | Stateless access control with revocable refresh tokens |
 | pytest + HTTPX | Backend tests | Unit and API-level regression tests |
 | Postman | Manual API exploration | Demonstrates API testing and provides a collection |
@@ -270,17 +270,23 @@ sequenceDiagram
 
 ### Server-side decision order
 
-1. **Authentication** — validate JWT, load active user.
+1. **Authentication** — validate the JWT and load an active user.
 2. **Role** — only a student can submit a GPS check-in.
-3. **Enrolment** — the student must be actively enrolled in the session’s class.
-4. **Session** — session must exist, be open and be inside its server-side time window.
-5. **Device** — the installation identifier must be bound to this student and active.
-6. **Idempotency** — a repeated `request_id` returns the original result.
-7. **Geofence and accuracy** — compute distance; apply hard and soft thresholds.
-8. **Risk signals** — mock-location evidence, stale location, impossible movement.
-9. **Duplicate** — only one attendance row per student per session.
-10. **Persist** — attempt always; attendance only for accepted or flagged outcomes.
-11. **Audit** — log manual actions and security-relevant events.
+3. **Session existence** — load the session so its class can be resolved.
+4. **Enrolment** — the student must be actively enrolled in that class.
+5. **Device** — the installation identifier must be bound to this student, active and match
+   the access token’s device claim.
+6. **Idempotency** — a repeated `request_id` with the same payload returns the original result;
+   the same ID with a different payload is a conflict.
+7. **Session state** — the session must be `OPEN` and inside its server-side time window.
+8. **Existing attendance** — only one attendance row per student per session.
+9. **Location age and future timestamp** — stale or future fixes are rejected.
+10. **Accuracy** — hard and soft accuracy thresholds.
+11. **Geofence** — PostGIS distance and boundary uncertainty.
+12. **Risk signals** — mock-location evidence, developer options and impossible movement.
+13. **Persist** — an attempt for every business-level request; attendance only for accepted or
+    flagged outcomes.
+14. **Audit** — log security-relevant events.
 
 ## 7. Key design decisions
 
@@ -322,24 +328,25 @@ rate limiter is in-process; it is not a distributed limiter.
 
 ### 7.3 PostGIS plus Haversine
 
-The database is authoritative for distance:
+The database is authoritative for distance. The implemented check-in uses `ST_Distance` so it
+can return the distance value; `ST_DWithin` expresses the equivalent inside/outside predicate:
 
 ```sql
-ST_DWithin(
-  s.center,
-  ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326)::geography,
-  s.radius_m
+ST_Distance(
+  s.center_snapshot,
+  ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326)::geography
 )
 ```
 
 The backend also computes Haversine distance in pure Python so the result is easy to explain,
-test without a database and display to the student. The values should agree within a small
-tolerance; a mismatch is a bug or a coordinate-order mistake.
+test without a database and display to the student. The values must agree within a small
+tolerance; a mismatch is treated as a coordinate-order or database failure and fails closed.
 
 ### 7.4 Attempts versus attendance
 
-- `attendance_attempts` is append-only evidence: every check-in, including rejects, retries
-  and flags. Unique on `request_id`.
+- `attendance_attempts` is append-only evidence for every distinct business-level check-in
+  request, including rejects and flags. Idempotent replays do not create a second row. Unique on
+  `request_id`.
 - `attendance` is the final record: at most one row per `(session_id, student_id)`, and only
   for accepted, flagged or manually verified presence.
 - A rejected attempt does not create an attendance row, so the student may retry while the
