@@ -812,4 +812,12 @@ faculty attendance/attempt review endpoints.
 - [x] Ruff clean and `alembic check` clean
 - [x] Live Supabase/PostGIS smoke test passed and test data removed
 - [x] README, API contract, database notes and Phase 3 check-in documentation updated
-- [ ] Check-in commit pushed and CI verified
+- [x] Check-in commit pushed and CI verified (run `49503511081`)
+
+### Follow-up after commit `9721fce`
+
+- GitHub Actions run `49503511081` passed the backend `ruff`/`pytest`, frontend `lint`/`build`
+  and PostGIS migration drift jobs.
+- The live check-in smoke test was rerun on the current code after adding the request-ID advisory
+  lock. It passed and cleaned up all temporary sessions, classes, geofences, attendance and
+  attempts; the append-only triggers were re-enabled and verified.
