@@ -968,7 +968,7 @@ suspicious attempts, and audit-log reads/UI — ready for physical-device handov
 | Dev-server smoke | `/`, `/login/` and `/dashboard/` returned HTTP 200 |
 | Live API smoke | history, admin overview, suspicious attempts and audit logs returned 200; admin student-summary correctly returned 403 |
 | Android debug build | `assembleDebug` succeeded |
-| APK inspection | `dev.attendx.app`, minSdk 26, targetSdk 37, Internet + foreground coarse/fine location only |
+| APK inspection | `dev.attendx.app`, minSdk 26, targetSdk 36, Internet + foreground coarse/fine location only |
 | Physical Android/GPS test | pending collaborator phone |
 
 ### Errors encountered and resolved

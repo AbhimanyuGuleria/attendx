@@ -112,7 +112,7 @@ frontend/
 | Dev-server smoke | `/`, `/login/` and `/dashboard/` returned HTTP 200 after fixing an SSR `cn()` boundary bug in Logo |
 | Live API smoke | health/login 200; history, admin overview, suspicious attempts and audit logs returned 200; student-summary correctly returned 403 for an administrator |
 | Android debug build | `assembleDebug` succeeded |
-| APK inspection | package `dev.attendx.app`, minSdk 26, targetSdk 37; permissions are Internet + foreground coarse/fine location |
+| APK inspection | package `dev.attendx.app`, minSdk 26, targetSdk 36; permissions are Internet + foreground coarse/fine location |
 | Physical GPS/manual field test | **pending collaborator phone** |
 
 No database migration was required; the existing tables, constraints and audit model already supported
