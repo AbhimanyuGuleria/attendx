@@ -17,30 +17,25 @@ const FRAGMENT_SHADER = /* glsl */ `
   void main() {
     float h = clamp(vLocalPos.y * 0.5 + 0.5, 0.0, 1.0);
 
-    vec3 deepZenith = vec3(0.012, 0.028, 0.024);   // #030706
-    vec3 nightMid   = vec3(0.024, 0.068, 0.056);   // #06110e
-    vec3 horizon    = vec3(0.065, 0.215, 0.168);   // #10372b
-    vec3 lowerGlow  = vec3(0.018, 0.045, 0.036);
+    // Seamless twilight gradient matched closely to fog color #102a27 (ZERO hard horizon stripe!)
+    vec3 deepZenith = vec3(0.015, 0.048, 0.052);
+    vec3 twilightMid = vec3(0.025, 0.078, 0.075);
+    vec3 horizonFog = vec3(0.036, 0.112, 0.102);
 
-    float upperBand = smoothstep(0.46, 0.92, h);
-    float horizonGlow = exp(-pow((h - 0.51) * 5.2, 2.0));
+    vec3 col = mix(horizonFog, twilightMid, smoothstep(0.42, 0.65, h));
+    col = mix(col, deepZenith, smoothstep(0.62, 0.96, h));
 
-    vec3 col = mix(lowerGlow, nightMid, smoothstep(0.35, 0.52, h));
-    col = mix(col, deepZenith, upperBand);
-    col += horizon * horizonGlow * 0.85;
-
-    // Subtle directional cool emerald aurora hint on the far side
-    float sideTint = smoothstep(-0.2, 0.9, vLocalPos.z) * horizonGlow * 0.22;
-    col += vec3(0.12, 0.48, 0.38) * sideTint;
+    // Soft subtle horizon glow band right behind distant skyline
+    float band = exp(-pow((h - 0.51) * 6.5, 2.0));
+    col += vec3(0.028, 0.075, 0.068) * band;
 
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
-/** Procedural GLSL sky-gradient dome (zero external assets). */
+/** Seamless twilight sky-gradient dome matching scene fog (zero hard horizon line). */
 export function SkyGradientDome() {
   const matRef = useRef<THREE.ShaderMaterial>(null);
-
   const uniforms = useMemo(() => ({}), []);
 
   useEffect(() => {
@@ -51,7 +46,7 @@ export function SkyGradientDome() {
   }, []);
 
   return (
-    <mesh scale={110}>
+    <mesh scale={120}>
       <sphereGeometry args={[1, 32, 24]} />
       <shaderMaterial
         ref={matRef}

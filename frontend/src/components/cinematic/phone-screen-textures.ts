@@ -8,11 +8,12 @@ export interface ScreenTextures {
   dispose: () => void;
 }
 
-function makeCanvas(w = 512, h = 1024): [HTMLCanvasElement, CanvasRenderingContext2D] {
+function makeCanvas(w = 1024, h = 2048): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
+  ctx.scale(2, 2); // Render crisp 2× Retina coordinates using the existing 512×1024 layout
   return [canvas, ctx];
 }
 
@@ -68,7 +69,7 @@ function drawPhoneBase(ctx: CanvasRenderingContext2D, title: string, step: strin
 function buildPhoneScreen(
   stepIndex: number,
 ): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(512, 1024);
+  const [canvas, ctx] = makeCanvas(1024, 2048);
 
   if (stepIndex === 0) {
     // 0: Welcome / Open App
@@ -246,12 +247,18 @@ function buildPhoneScreen(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }
 
 function buildFacultyScreen(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(1024, 640);
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 640;
+  const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#06100d";
   ctx.fillRect(0, 0, 1024, 640);
 

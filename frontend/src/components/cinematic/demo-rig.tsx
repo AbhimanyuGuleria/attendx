@@ -65,19 +65,19 @@ export function GuidedDemoRig() {
 
     // Select screen index matching the scroll teaching beat (0..5 incl. Thank You)
     let nextIdx = 0;
-    if (p >= 0.63) nextIdx = 5;      // Thank You screen
-    else if (p >= 0.54) nextIdx = 4; // Recorded ✓ (GPS_VERIFIED)
-    else if (p >= 0.43) nextIdx = 3; // Validating 8 checks
-    else if (p >= 0.28) nextIdx = 2; // GPS fix locked
-    else if (p >= 0.14) nextIdx = 1; // Active session -> Tap check in
+    if (p >= 0.56) nextIdx = 5;      // Thank You screen before retracting into dome
+    else if (p >= 0.49) nextIdx = 4; // Recorded ✓ (GPS_VERIFIED)
+    else if (p >= 0.41) nextIdx = 3; // Validating 8 checks
+    else if (p >= 0.32) nextIdx = 2; // GPS fix locked
+    else if (p >= 0.22) nextIdx = 1; // Active session -> Tap check in
 
     if (screenMatRef.current && currentScreenIdx.current !== nextIdx) {
       screenMatRef.current.map = textures.phoneScreens[nextIdx];
       screenMatRef.current.needsUpdate = true;
       if (currentScreenIdx.current !== -1) {
         // Trigger lively screen redirect flash & subtle spring pop
-        transitionFlash.current = 0.65;
-        scalePop.current = 1.24;
+        transitionFlash.current = 0.5;
+        scalePop.current = 1.09;
       }
       currentScreenIdx.current = nextIdx;
     }
@@ -92,61 +92,53 @@ export function GuidedDemoRig() {
       facultyScreenMatRef.current.needsUpdate = true;
     }
 
-    // Move hero 3D phone along a lively left -> center -> 360° orbit -> right -> station arc
+    // Phone emerges smoothly OUT of the dome core -> live zoom demo -> retracts BACK INSIDE dome!
+    const emerge = smoothstep(0.14, 0.28, p);
+    const retract = 1 - smoothstep(0.58, 0.70, p);
+    const presence = emerge * retract;
+
     const phone = phoneGroupRef.current;
     if (phone) {
-      const targetPos = new THREE.Vector3();
-      const targetRot = new THREE.Euler();
+      phone.visible = presence > 0.015;
+      if (phone.visible) {
+        const targetPos = new THREE.Vector3();
+        const targetRot = new THREE.Euler();
 
-      if (p < 0.14) {
-        // Shot 1: Sweeping entry left-front beside campus
-        targetPos.set(-3.2, 3.4 + Math.sin(t * 1.5) * 0.2, 10.6);
-        targetRot.set(0.05, 0.34, Math.sin(t * 0.8) * 0.02);
-      } else if (p < 0.28) {
-        // Shot 2: Glides cleanly to center-front inviting tap
-        const u = smoothstep(0.14, 0.26, p);
+        // Dome core origin (0, 1.5, 0) -> outside presentation anchor (0, 3.65, 8.6)
+        const riseArc = Math.sin(presence * Math.PI * 0.5);
+        const yHover = Math.sin(t * 1.25) * 0.045 * presence;
         targetPos.set(
-          THREE.MathUtils.lerp(-3.2, 0.0, u),
-          THREE.MathUtils.lerp(3.4, 3.25, u),
-          THREE.MathUtils.lerp(10.6, 0.2, u),
+          0.0,
+          THREE.MathUtils.lerp(1.5, 3.65 + yHover, riseArc),
+          THREE.MathUtils.lerp(0.0, 8.6, presence),
         );
-        targetRot.set(0.02, THREE.MathUtils.lerp(0.34, 0.0, u), 0);
-      } else if (p < 0.62) {
-        // Shots 3 & 4: Steady front-on hero frame while camera zooms in for live mobile demo
-        targetPos.set(0.0, 3.28 + Math.sin(t * 1.2) * 0.06, 0.15);
-        targetRot.set(0.0, Math.sin(t * 0.6) * 0.04, 0);
-      } else if (p < 0.73) {
-        // Shot 5: Thank You screen tilts gently right toward boundary reveal
-        const u = smoothstep(0.62, 0.72, p);
-        targetPos.set(
-          THREE.MathUtils.lerp(0.0, 1.4, u),
-          THREE.MathUtils.lerp(3.28, 3.05, u),
-          THREE.MathUtils.lerp(0.15, 2.2, u),
+
+        // Smooth reveal spin on emerge (and exact reverse twist on retract!)
+        const spin = (1 - emerge) * -Math.PI * 0.65 + (1 - retract) * Math.PI * 0.65;
+        targetRot.set(
+          (1 - presence) * -0.25,
+          spin + Math.sin(t * 0.5) * 0.03 * presence,
+          0,
         );
-        targetRot.set(0.03, THREE.MathUtils.lerp(0.0, -0.22, u), 0);
-      } else {
-        // Shots 6 & 7: Exits cleanly onto Student Station pedestal for 360° campus outro
-        const [studentPos] = ROLE_STATION_POSITIONS;
-        targetPos.set(studentPos[0], 3.4 + Math.sin(t * 1.6) * 0.14, studentPos[2]);
-        targetRot.set(0.04, Math.sin(t * 0.6) * 0.22, 0);
+
+        phone.position.x = THREE.MathUtils.damp(phone.position.x, targetPos.x, 7.2, delta);
+        phone.position.y = THREE.MathUtils.damp(phone.position.y, targetPos.y, 7.2, delta);
+        phone.position.z = THREE.MathUtils.damp(phone.position.z, targetPos.z, 7.2, delta);
+
+        phone.rotation.x = THREE.MathUtils.damp(phone.rotation.x, targetRot.x, 7.2, delta);
+        phone.rotation.y = THREE.MathUtils.damp(phone.rotation.y, targetRot.y, 7.2, delta);
+        phone.rotation.z = THREE.MathUtils.damp(phone.rotation.z, targetRot.z, 7.2, delta);
+
+        scalePop.current = THREE.MathUtils.damp(scalePop.current, 1.02, 7, delta);
+        const s = Math.max(0.001, presence * scalePop.current);
+        phone.scale.setScalar(s);
       }
-
-      phone.position.x = THREE.MathUtils.damp(phone.position.x, targetPos.x, 4.8, delta);
-      phone.position.y = THREE.MathUtils.damp(phone.position.y, targetPos.y, 4.8, delta);
-      phone.position.z = THREE.MathUtils.damp(phone.position.z, targetPos.z, 4.8, delta);
-
-      phone.rotation.x = THREE.MathUtils.damp(phone.rotation.x, targetRot.x, 4.8, delta);
-      phone.rotation.y = THREE.MathUtils.damp(phone.rotation.y, targetRot.y, 4.8, delta);
-      phone.rotation.z = THREE.MathUtils.damp(phone.rotation.z, targetRot.z, 4.8, delta);
-
-      scalePop.current = THREE.MathUtils.damp(scalePop.current, 1.15, 7, delta);
-      phone.scale.setScalar(scalePop.current);
     }
 
-    // Lively animated 3D tap cursor active whenever user clicks through phone screens
+    // Lively animated 3D tap cursor active while phone is out & zoomed
     const cursor = cursorGroupRef.current;
     if (cursor) {
-      const active = p >= 0.05 && p <= 0.64;
+      const active = presence > 0.72 && p <= 0.57;
       cursor.visible = active;
       if (active) {
         const cycle = (t * 0.95) % 1;
@@ -200,40 +192,40 @@ export function GuidedDemoRig() {
 
   return (
     <group>
-      {/* Hero 3D Android Phone (PBR titanium frame + clearcoat glass) */}
-      <group ref={phoneGroupRef} position={[-4.1, 3.6, 11.4]} scale={1.15}>
+      {/* Hero 3D Android Phone — starts hidden inside dome, emerges on scroll, retracts when done */}
+      <group ref={phoneGroupRef} position={[0, 1.5, 0]} scale={0.001} visible={false}>
         {/* Main chassis */}
         <mesh castShadow receiveShadow>
           <boxGeometry args={[1.44, 2.9, 0.15]} />
           <meshStandardMaterial
-            color="#10211c"
-            roughness={0.22}
-            metalness={0.88}
-            envMapIntensity={1.6}
+            color="#11221e"
+            roughness={0.42}
+            metalness={0.48}
+            envMapIntensity={0.45}
           />
         </mesh>
         {/* Side power & volume buttons */}
-        <mesh position={[0.74, 0.52, 0]} castShadow>
-          <boxGeometry args={[0.04, 0.28, 0.05]} />
-          <meshStandardMaterial color="#34d399" metalness={0.9} roughness={0.2} />
+        <mesh position={[0.735, 0.52, 0]} castShadow>
+          <boxGeometry args={[0.036, 0.28, 0.05]} />
+          <meshStandardMaterial color="#10b981" metalness={0.45} roughness={0.35} />
         </mesh>
-        <mesh position={[0.74, 0.04, 0]} castShadow>
-          <boxGeometry args={[0.04, 0.52, 0.05]} />
-          <meshStandardMaterial color="#64748b" metalness={0.9} roughness={0.22} />
+        <mesh position={[0.735, 0.04, 0]} castShadow>
+          <boxGeometry args={[0.036, 0.52, 0.05]} />
+          <meshStandardMaterial color="#334155" metalness={0.45} roughness={0.38} />
         </mesh>
         {/* Emerald metallic edge trim */}
         <lineSegments>
-          <edgesGeometry args={[new THREE.BoxGeometry(1.46, 2.92, 0.16)]} />
-          <lineBasicMaterial color="#6ee7b7" transparent opacity={0.7} />
+          <edgesGeometry args={[new THREE.BoxGeometry(1.45, 2.91, 0.16)]} />
+          <lineBasicMaterial color="#34d399" transparent opacity={0.55} />
         </lineSegments>
-        {/* Live CanvasTexture screen */}
+        {/* Crisp 2× Retina CanvasTexture screen (unclipped!) */}
         <mesh position={[0, 0, 0.08]}>
-          <planeGeometry args={[1.28, 2.6]} />
+          <planeGeometry args={[1.3, 2.62]} />
           <meshBasicMaterial ref={screenMatRef} toneMapped={false} />
         </mesh>
         {/* Redirect transition flash overlay */}
         <mesh position={[0, 0, 0.084]}>
-          <planeGeometry args={[1.28, 2.6]} />
+          <planeGeometry args={[1.3, 2.62]} />
           <meshBasicMaterial
             ref={flashMatRef}
             color="#6ee7b7"
@@ -242,24 +234,19 @@ export function GuidedDemoRig() {
             toneMapped={false}
           />
         </mesh>
-        {/* Glossy clearcoat protective glass pane for HDRI reflections */}
+        {/* Subtle protective glass sheen (never washes out screen contrast) */}
         <mesh position={[0, 0, 0.088]}>
           <planeGeometry args={[1.32, 2.66]} />
-          <meshPhysicalMaterial
-            color="#e2f8ef"
+          <meshBasicMaterial
+            color="#a7f3d0"
             transparent
-            opacity={0.07}
-            roughness={0.04}
-            metalness={0.15}
-            clearcoat={1}
-            clearcoatRoughness={0.05}
-            envMapIntensity={2.0}
+            opacity={0.025}
           />
         </mesh>
-        {/* Front punch-hole camera */}
-        <mesh position={[0, 1.18, 0.092]}>
-          <circleGeometry args={[0.045, 20]} />
-          <meshBasicMaterial color="#020605" />
+        {/* Front punch-hole camera (pure black recessed dot) */}
+        <mesh position={[0, 1.2, 0.095]}>
+          <circleGeometry args={[0.038, 24]} />
+          <meshBasicMaterial color="#020504" toneMapped={false} />
         </mesh>
         {/* Rear camera bar with triple lens rings */}
         <group position={[0, 0.94, -0.095]}>

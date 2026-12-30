@@ -2,7 +2,6 @@
 
 import { useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Environment, Lightformer } from "@react-three/drei";
 import * as THREE from "three";
 
 /**
@@ -108,12 +107,10 @@ export function AuthGeofenceBackdrop() {
           });
         }}
       >
-        <Environment resolution={128} frames={1} environmentIntensity={0.7}>
-          <Lightformer form="ring" intensity={2} color="#7dd3fc" position={[0, 8, 2]} rotation={[Math.PI / 2, 0, 0]} scale={14} />
-          <Lightformer form="rect" intensity={1.8} color="#34d399" position={[-8, 3, 2]} rotation={[0, Math.PI / 2, 0]} scale={[10, 4, 1]} />
-        </Environment>
-        <ambientLight intensity={0.45} color="#bae6fd" />
-        <directionalLight position={[6, 10, 8]} intensity={1.2} color="#e0f2fe" />
+        <ambientLight intensity={0.55} color="#bae6fd" />
+        <hemisphereLight args={["#7dd3fc", "#0c2220", 0.55]} />
+        <directionalLight position={[6, 10, 8]} intensity={1.1} color="#e0f2fe" />
+        <directionalLight position={[-6, -4, -6]} intensity={0.45} color="#34d399" />
         <SecurityGyroscope />
       </Canvas>
     </div>

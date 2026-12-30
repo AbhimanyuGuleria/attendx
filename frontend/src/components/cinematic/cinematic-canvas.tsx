@@ -2,7 +2,6 @@
 
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
-import { Environment, Lightformer } from "@react-three/drei";
 
 import { scrollState } from "@/lib/scroll-state";
 import { CameraRig } from "./camera-rig";
@@ -13,60 +12,10 @@ const LazyEffects = lazy(() =>
 );
 
 /**
- * Procedural HDRI environment built purely from Lightformers
- * (no runtime CDN fetch, works offline & in static export).
+ * NOTE: Deliberately uses direct hemisphere + 3-point directional lighting
+ * instead of HalfFloat Lightformer PMREM cube-maps, which cause diagonal
+ * pure-white specular/NaN clipping patches on Windows ANGLE/D3D11 WebGL2.
  */
-function ProceduralHDRI() {
-  return (
-    <Environment resolution={256} frames={1} environmentIntensity={0.85}>
-      {/* Cool overhead studio strip */}
-      <Lightformer
-        form="ring"
-        intensity={2.2}
-        color="#d1fae5"
-        position={[0, 14, 0]}
-        rotation={[Math.PI / 2, 0, 0]}
-        scale={22}
-      />
-      {/* Strong emerald rim left */}
-      <Lightformer
-        form="rect"
-        intensity={2.8}
-        color="#34d399"
-        position={[-16, 6, 4]}
-        rotation={[0, Math.PI / 2, 0]}
-        scale={[20, 6, 1]}
-      />
-      {/* Soft cyan-teal fill right */}
-      <Lightformer
-        form="rect"
-        intensity={2.0}
-        color="#67e8f9"
-        position={[16, 8, -4]}
-        rotation={[0, -Math.PI / 2, 0]}
-        scale={[18, 6, 1]}
-      />
-      {/* Subtle warm key highlight for PBR metallic contrast */}
-      <Lightformer
-        form="circle"
-        intensity={1.5}
-        color="#fef3c7"
-        position={[8, 12, 14]}
-        scale={5}
-      />
-      {/* Ground bounce */}
-      <Lightformer
-        form="rect"
-        intensity={0.6}
-        color="#0b3b2c"
-        position={[0, -6, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        scale={[40, 40, 1]}
-      />
-    </Environment>
-  );
-}
-
 export function CinematicCanvas({
   lowQuality = false,
   onReady,
@@ -105,12 +54,12 @@ export function CinematicCanvas({
         shadows="soft"
         dpr={[1, lowQuality ? 1.25 : 1.5]}
         frameloop={hidden ? "never" : "always"}
-        camera={{ fov: 42, near: 0.1, far: 180, position: [0, 16.5, 29] }}
+        camera={{ fov: 42, near: 0.1, far: 180, position: [0, 12, 26] }}
         gl={{
-          antialias: !lowQuality,
+          antialias: true,
           powerPreference: "high-performance",
           alpha: false,
-          toneMappingExposure: 1.08,
+          toneMappingExposure: 1.0,
         }}
         onCreated={({ gl }) => {
           gl.domElement.addEventListener("webglcontextlost", (event) => {
@@ -120,7 +69,6 @@ export function CinematicCanvas({
           onReady?.();
         }}
       >
-        <ProceduralHDRI />
         <CameraRig />
         <CampusScene lowQuality={lowQuality} />
         {!lowQuality ? (
