@@ -188,7 +188,7 @@ export function Card({
   return (
     <section
       className={cn(
-        "rounded-3xl border border-white/10 bg-white/[0.03] p-5 sm:p-6",
+        "dashboard-enter rounded-3xl border border-white/10 bg-white/[0.03] p-5 transition hover:border-white/15 sm:p-6",
         className,
       )}
     >
@@ -466,11 +466,11 @@ export function StatCard({
     neutral: "text-white",
   };
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+    <div className="dashboard-enter rounded-2xl border border-white/10 bg-white/[0.03] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-emerald-300/25 hover:bg-white/[0.045]">
       <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">
         {label}
       </p>
-      <p className={cn("mt-2 text-2xl font-semibold", accents[accent])}>{value}</p>
+      <p className={cn("mt-2 text-2xl font-semibold tabular-nums", accents[accent])}>{value}</p>
       {hint ? <p className="mt-1 text-xs leading-5 text-slate-500">{hint}</p> : null}
     </div>
   );

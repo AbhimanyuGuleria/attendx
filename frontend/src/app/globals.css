@@ -25,3 +25,79 @@ body {
   mask-image: linear-gradient(to bottom, black, transparent 78%);
   -webkit-mask-image: linear-gradient(to bottom, black, transparent 78%);
 }
+
+@keyframes attendx-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dashboard-enter {
+  animation: attendx-rise 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Global click-burst feedback */
+@keyframes attendx-burst-ring {
+  0% {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(0.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes attendx-burst-spark {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate3d(var(--dx), var(--dy), 0) scale(0.2);
+  }
+}
+
+.click-burst-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 54px;
+  height: 54px;
+  border-radius: 9999px;
+  border: 2px solid rgba(110, 231, 183, 0.9);
+  box-shadow: 0 0 14px rgba(52, 211, 153, 0.55);
+  animation: attendx-burst-ring 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.click-burst-spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: #a7f3d0;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.9);
+  animation: attendx-burst-spark 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .dashboard-enter {
+    animation: none;
+  }
+  .click-burst-ring,
+  .click-burst-spark {
+    animation: none;
+    opacity: 0;
+  }
+}

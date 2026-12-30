@@ -33,8 +33,12 @@ export function AppShell({
   const { signOut } = useAuth();
 
   return (
-    <div className="min-h-screen bg-[#06100d] text-slate-100">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-white/10 bg-black/25 p-5 lg:flex">
+    <div className="relative min-h-screen bg-[#06100d] text-slate-100">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.09),transparent_58%)]"
+      />
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-white/10 bg-[#040c09]/85 p-5 backdrop-blur-xl lg:flex">
         <Link
           href="/"
           className="flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300"
